@@ -11,7 +11,7 @@
 
 历史要点：
 - v1.5.3：高级选项可选「字符串动态扫描（仅带点/任意词/关闭）」与「自动裁剪未用可选子模块」
-- v1.5.2：字符串候选不再误收 `md.version("torch")` 这类普通词；自动排除未使用的 `onnxruntime.transformers/quantization/tools`（防 OCR 类项目误拖 torch）
+- v1.5.2：字符串候选不再误收普通词/版本号；自动排除未使用的可选子模块（避免误拖无关大库）
 - v1.5.1：自动入口优先 `serve.py`；外置数据目录启用时忽略冲突的数据文件处理选项
 - v1.5：自动外置 `data/` 目录、`src/` 布局按源码加载保持 `__file__` 路径
 - v1.4：`--extra-collect`、`--hook-dir`、`--runtime-hook`、multiprocessing 提醒
@@ -167,7 +167,7 @@ build_self.bat
 | **外置数据目录** | 空（自动） | 留空自动识别项目根下 `data`/`instance` 中带强特征的运行期数据（`secret.key`/`master.json`、`-wal/-journal`，或 `.db` 且带 `backup`/`uploads` 子目录）并外置到 exe 旁（仅目录版；运行时用目录联接实现，包内不携带原数据）；只有样例 `.db` 不会自动识别，可手动填目录名；填 `off` 关闭。Web/Flask 项目按第 9 节操作即可 |
 | **无复制时重定向配置** | 空 | `nocopy` 模式额外指定要重定向读写的配置文件（逗号分隔，可用 `*` 通配）；留空自动识别 json/ini/cfg/conf/yaml/yml/toml |
 | **字符串动态扫描** | 仅带点（标准） | 见第 5 节：`仅带点（标准）` / `任意词（放宽，最大宽松）` / `关闭（严格）` |
-| **打包引擎** | PyInstaller（默认） | `PyInstaller（默认）` 或 `Nuitka（本机小工具，需 C 编译器）`。Nuitka 适合本机小工具（启动较快、源码编译保护），不支持数据文件处理/外置数据目录/hook 目录/额外 runtime hook；Web、OCR、torch、大库项目继续用 PyInstaller（详见第 17 节） |
+| **打包引擎** | PyInstaller（默认） | `PyInstaller（默认）` 或 `Nuitka（本机小工具，需 C 编译器）`。Nuitka 适合本机小工具（启动较快、源码编译保护），不支持数据文件处理/外置数据目录/hook 目录/额外 runtime hook；Web 服务、大库项目继续用 PyInstaller（详见第 17 节） |
 
 > 多个输入框都支持中文顿号、英文逗号分隔（`split` 同时识别 `,` 和 `、`）。
 
@@ -195,7 +195,7 @@ build_self.bat
 1. 先看构建日志/崩溃日志报的模块名；能在界面「附加 hidden-import」填上就填（最小改动）
 2. 仍漏：把「字符串动态扫描」改 **任意词（放宽）**（会自动关裁剪、全开 GUI 收集、全文件扫描）
 3. 再把模块名填「额外全量收集包」（缺的是包内数据/二进制时 hidden-import 不够）
-4. 数字/图像/OCR/云 SDK 等大库需要专用 hook 时，填「自定义 hook 目录」或「额外 runtime hook」
+4. 图像处理/科学计算/云 SDK 等大库需要专用 hook 时，填「自定义 hook 目录」或「额外 runtime hook」
 5. 运行时才动态导入的：点「录制依赖」把功能都点一遍再重打
 
 注意：如果构建环境是很杂的 base 环境（含 torch/numpy 等很多库），「任意词（放宽）」可能把源码里提到过的库名（比如注释外的版本探测字符串 `"torch"`）也收进去，体积变大；最好用项目自己的干净 venv 打包，或只在确实漏库时临时切放宽。
@@ -217,7 +217,7 @@ build_self.bat
 
 GUI：
 1. 选好项目目录和入口 → 点「录制依赖（运行一遍程序）」
-2. 程序被启动后，**像真实用户一样把各个功能都点一遍**（登录、各页面、导入导出、OCR、打开文件、特殊按钮……）
+2. 程序被启动后，**像真实用户一样把各个功能都点一遍**（登录、各页面、导入导出、打开文件、特殊按钮……）
 3. 关闭被启动的程序，或回到界面点「停止录制并保存」
 4. 右上角显示「已录制：N 个模块」，下次打包自动带上；点「清除录制」可删掉
 
@@ -239,7 +239,7 @@ python src\packer_cli.py build D:\你的项目 --no-recorded   :: 本次不用�
 
 **不能保证 100% 不漏，它覆盖不到的**：
 - 录制时没点到的功能/页面/异常分支
-- 依运行环境才走的分支（有无串口/GPU、环境变量、配置文件开关）
+- 依运行环境才走的分支（有无外设/GPU、环境变量、配置文件开关）
 - 从外部目录动态加载的插件（不在构建环境 site-packages）
 - 运行时才需要的数据文件（包内数据靠 collect-all，项目自身数据靠数据文件处理/外置目录）
 - `ctypes.WinDLL(绝对路径)` 直接加载的 DLL（录制只记 Python import）
@@ -403,7 +403,7 @@ python src\packer_cli.py build D:\项目 --extra-collect mediapipe --hook-dir D:
 > 目录版重新打包会替换 `_internal` 与 exe，但会**保留** exe 同目录下已有的其他文件/目录（如 `data/`、release 释放的配置）并恢复回来；release 模式升级时也不会覆盖用户已改的配置类文件（json/ini/cfg/conf/yaml/yml/toml）。仍建议部署前备份重要数据库。若数据/文件被占用导致无法移动，构建会在删除原目录前中止并报错，不会静默删除。`--zip-onedir` 生成的 zip 只含新 exe 与 `_internal`，不含 exe 旁保留的 `data/` 等数据。
 | 相对路径读配置/模型（`open("config.json")`、`torch.load("x.pth")`）且要写回/放同目录 | **释放到 exe 同目录（release）** | 把非代码资源释放到 exe 旁（按指纹+大小跳过已最新文件），chdir 到 exe 目录；exe 目录不可写时回退 `%LOCALAPPDATA%\PyPacker\data\<名称>` |
 | 不想复制资源、只读数据用包内；配置要可写 | **无复制（nocopy）** | chdir 到 `_MEIPASS`；配置/ini/json 等读写重定向到 `%APPDATA%\PyPacker\userdata\<名称>`（首次写从包内复制默认值）；可用「无复制时重定向配置」追加通配 |
-| Web 服务把数据库/上传放项目根 `data/`（如 Web 看板、登记系统） | 外置数据目录留空自动识别（数据文件处理保持不处理） | 打包时自动排除 `data/`（不把真实数据/密钥打进包）；运行时用目录联接把包内 `data` 指向 **exe 同目录 `data/`**，持久保存 |
+| Web 服务把数据库/上传放项目根 `data/`（如网站/后台服务） | 外置数据目录留空自动识别（数据文件处理保持不处理） | 打包时自动排除 `data/`（不把真实数据/密钥打进包）；运行时用目录联接把包内 `data` 指向 **exe 同目录 `data/`**，持久保存 |
 
 > 自动识别的条件较保守：`data/` 或 `instance/` 里要有 `secret.key`/`master.json`、数据库 `.db-wal/.db-journal`，或同时有 `.db` 与 `backup`/`uploads` 子目录；只有样例 `.db` 时不会自动外置（需要时手动填「外置数据目录」）。单文件模式下自动识别只会给警告并忽略外置；显式指定 `--redirect-dir data` 在单文件模式会直接报错。
 
@@ -414,7 +414,7 @@ python src\packer_cli.py build D:\项目 --extra-collect mediapipe --hook-dir D:
 
 ### 9.2 Flask/Waitress 等 Web 后端打包
 
-以 Flask 看板 / 登记系统等 Web 后端为例：
+以 Flask 等 Web 后端为例：
 
 1. GUI 选项目目录（原项目），入口自动/手动选 `src/serve.py`；产物形态选「目录版」（建议同时打 zip）；程序类型选「控制台程序」；数据文件处理选「不处理」；外置数据目录留空（自动识别 `data`）
 2. 得到 `dist_packer\<名称>\<名称>.exe` + `_internal\` + `data\`
@@ -473,11 +473,11 @@ python src\packer_cli.py build samples\hello_cli --name hello_meta ^
 **Q2：打包后体积特别大 / 构建特别慢？**
 看日志「全量收集第三方包」是否多了不用的库：清理构建 venv（用干净 venv 或项目 venv）、排除模块（如确定不用 torch/matplotlib/tests）、字符串扫描保持 `仅带点（标准）`、勾选「自动裁剪未用可选子模块」、取消「GUI 框架也全量收集」。目录版比单文件启动快也更便于排查。
 
-**Q3：OCR/onnxruntime 项目日志出现 torch，但项目没用到 torch？**
+**Q3：依赖库日志出现 torch，但项目没用到 torch？**
 v1.5.2 起已处理：普通字符串（如 `md.version("torch")`）不当依赖；未使用的 onnxruntime 可选子模块自动排除。若确实需要这些子模块：取消「自动裁剪」或 `--no-auto-trim`；「任意词（放宽）」也会自动关闭裁剪。
 
 **Q4：自检失败「窗口程序异常退出（退出码 1）」？**
-常见原因：① 按相对路径读配置/模型资源但数据文件处理=不处理 → 改 release/nocopy（新版构建时会预警）；② 程序自身初始化失败（如未找到串口/登录失败主动 exit(1)）；③ 窗口程序没有任何输出，只能看是否有崩溃日志或临时自己用控制台模式打一次看 print。日志写 `%LOCALAPPDATA%\PyPacker\crashlogs`。
+常见原因：① 按相对路径读配置/模型资源但数据文件处理=不处理 → 改 release/nocopy（新版构建时会预警）；② 程序自身初始化失败（如未找到所需设备/配置而主动 exit(1)）；③ 窗口程序没有任何输出，只能看是否有崩溃日志或临时自己用控制台模式打一次看 print。日志写 `%LOCALAPPDATA%\PyPacker\crashlogs`。
 
 **Q5：自检失败提示「端口已被占用」/启动后退出？**
 目标程序若是服务器（Flask/waitress），先停掉正在运行的旧服务；或改输出目录 `_internal\src\config.py` 的端口后重启；或构建时 `--no-selfcheck`。
@@ -671,4 +671,4 @@ python src\packer_cli.py build src --entry packer_cli.py --engine nuitka --mode 
 ### 17.5 什么时候选 Nuitka、什么时候继续 PyInstaller
 
 - **选 Nuitka**：纯标准库/Tkinter 小工具、想更快启动、想避免 PyInstaller 字节码容易被反编译、本机有编译器且不介意首次构建下载/编译
-- **继续 PyInstaller**：Web/Flask/OCR/torch/大第三方库项目（构建快、hooks 成熟、数据文件与外置数据目录已适配）、没有 C 编译器的电脑
+- **继续 PyInstaller**：Web/Flask/大第三方库项目（构建快、hooks 成熟、数据文件与外置数据目录已适配）、没有 C 编译器的电脑
