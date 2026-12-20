@@ -1,0 +1,55 @@
+# 验证步骤（Windows）
+
+以下命令在仓库根目录执行，Python 3.12，已装 PyInstaller 6.x（`pip install "pyinstaller>=6,<8"`）。
+
+## 1. 基本样例
+
+```bat
+python src\packer_cli.py env samples\hello_cli
+python src\packer_cli.py build samples\hello_cli --name hello_cli
+dist_packer\hello_cli.exe
+```
+
+预期：打包成功、自检通过；exe 输出问候语。
+
+## 2. 窗口程序
+
+```bat
+python src\packer_cli.py build samples\tk_window --ui windowed --name tk_demo
+```
+
+预期：生成窗口版 exe，自检通过。
+
+## 3. 动态导入 + 资源文件
+
+```bat
+python src\packer_cli.py build samples\dynamic_pkg --name dyn_demo
+```
+
+预期：exe 同目录/单文件内资源可用，运行输出读取 `assets/message.txt` 与 `beta` 插件内容。
+
+## 4. 第三方库与缺库自检
+
+```bat
+python src\packer_cli.py build samples\third_party --name tp_demo
+python src\packer_cli.py build samples\third_party --name tp_neg --exclude-module openpyxl
+```
+
+预期：第一个成功运行；第二个自检失败并提示缺 `openpyxl`。
+
+## 5. Nuitka 引擎（可选，需要 C 编译器）
+
+```bat
+python src\packer_cli.py build samples\hello_cli --engine nuitka --name nk_hello
+python src\packer_cli.py build samples\dynamic_pkg --engine nuitka --mode onedir --name nk_dyn
+```
+
+预期：首次运行 Nuitka 自动下载 MinGW64（或使用已装 MSVC）；两个样例均构建并自检通过。Nuitka 不支持数据文件处理 release/nocopy 与外置数据目录，Web 服务请用 PyInstaller。
+
+## 6. 自打包
+
+```bat
+build_self.bat
+```
+
+预期：`dist\PyPacker.exe`（GUI）与 `dist\PyPackerCLI.exe` 生成；可用它们继续打包样例。

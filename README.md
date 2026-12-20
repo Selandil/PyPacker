@@ -1,0 +1,674 @@
+# PyPacker — Python 项目打包器（Windows exe）
+
+把整个 Python 项目目录打包成可独立运行的 Windows exe，重点解决「**打包后缺库**」这个老问题。
+提供 **Tkinter 图形界面** 与 **命令行**（共用同一套核心）；打包器本体也能打成 exe，放到任意 Windows 电脑上再用它打包其他项目。
+
+- 运行环境：Windows + Python 3.12（自带 Tkinter）；构建目标时需要 PyInstaller 6.x（可用 pip 安装）
+- 打包器本体**只用标准库**，源码零依赖直接跑
+- 打包后的 exe 不依赖目标机器的 Python
+
+当前版本 **v1.6.2**：支持 PyInstaller / Nuitka 双打包引擎，提供 Tkinter GUI 与命令行；内置全量依赖收集、动态导入补全、录制依赖、打包后自检、运行时崩溃日志、数据目录外置与 Web 服务单实例保护。
+
+历史要点：
+- v1.5.3：高级选项可选「字符串动态扫描（仅带点/任意词/关闭）」与「自动裁剪未用可选子模块」
+- v1.5.2：字符串候选不再误收 `md.version("torch")` 这类普通词；自动排除未使用的 `onnxruntime.transformers/quantization/tools`（防 OCR 类项目误拖 torch）
+- v1.5.1：自动入口优先 `serve.py`；外置数据目录启用时忽略冲突的数据文件处理选项
+- v1.5：自动外置 `data/` 目录、`src/` 布局按源码加载保持 `__file__` 路径
+- v1.4：`--extra-collect`、`--hook-dir`、`--runtime-hook`、multiprocessing 提醒
+- v1.3：exe 软件信息（作者/版本/日期）；v1.2：日志摘要、warn 过滤、GUI 框架精简收集
+- v1.1：数据文件 release/nocopy、PyTorch 兼容模式、窗口子进程黑框修复；v1.0：同环境 + 全量收集 + 自检
+
+---
+
+## 目录
+
+1. [核心：为什么不会「缺库」](#1-核心为什么不会缺库)
+2. [快速开始](#2-快速开始)
+3. [图形界面逐项说明](#3-图形界面逐项说明)
+4. [高级选项详解（重点）](#4-高级选项详解重点)
+5. [三档收集规则：标准 / 放宽 / 收紧](#5-三档收集规则标准--放宽--收紧)
+6. [录制依赖详解](#6-录制依赖详解)
+7. [命令行完整参考](#7-命令行完整参考)
+8. [打包过程、日志与自检](#8-打包过程日志与自检)
+9. [数据文件与 Web 服务打包](#9-数据文件与-web-服务打包)
+10. [运行时钩子与扩展](#10-运行时钩子与扩展)
+11. [exe 软件信息](#11-exe-软件信息)
+12. [常见问题 FAQ](#12-常见问题-faq)
+13. [环境变量](#13-环境变量)
+14. [目录结构](#14-目录结构)
+15. [修改指南](#15-修改指南)
+16. [限制与已知问题](#16-限制与已知问题)
+17. [Nuitka 打包引擎（本机小工具）](#17-nuitka-打包引擎本机小工具)
+
+---
+
+## 1. 核心：为什么不会「缺库」
+
+1. **同环境构建**：默认用项目自己的 `.venv`/`venv` 或自动探测到的系统 Python 3.12（可手选）；也可选「干净 venv + requirements.txt」。
+2. **默认全量收集**：项目实际用到的每个第三方顶层包自动 `--collect-all`（子模块+数据+二进制）并 `--copy-metadata`；**PyQt5/PyQt6/PySide2/PySide6 例外**：默认用 PyInstaller 内置 hook 按需收集（体积小、日志干净），可勾「GUI 框架也全量收集」恢复。
+3. **项目模块全打包**：项目里所有 `.py` 自动 hidden-import（本地 `.py` 全带）；所有非代码资源按原相对路径打进包，`Path(__file__).parent / "assets" / "x"` 可读。
+4. **动态导入补全**：AST 扫描 `import_module(...)`/`__import__(...)` 字面量参数；再按「字符串动态扫描」档位扫描字符串候选；第一遍打包后解析 PyInstaller `warn-*.txt`，把本环境确实可导入的缺失模块补上重打第 2 遍（标准模式会过滤 Python2 兼容、已全量收集包的 condition/optional 候选）。
+   - 依赖/入口扫描会自动跳过 `samples/ examples/ tests/ test/ benchmarks/ docs/ doc/ demo/ demos/` 这些非运行目录（资源文件仍打包）；避免整目录打包时示例代码（如本目录 `samples/torch_compat` 的 `import torch`）把无关大库拉进来
+5. **录制依赖**（可选）：挂 import 钩子把程序真跑一遍，记录实际导入的模块，后续打包自动带上（覆盖懒加载/插件式导入；不能保证 100%，见第 6 节）。
+6. **打包后冒烟自检**：在干净环境启动生成的 exe 若干秒，启动即崩/缺库会在构建结果里报出；单文件模式超时按体积自动放宽（`max(设置值, 8 + 0.5×MB)` 秒）。
+7. **运行时崩溃留痕**：目标 exe 内置钩子，未捕获异常写 `%LOCALAPPDATA%\PyPacker\crashlogs\`，窗口程序还会弹窗提示。
+8. **数据文件处理**：`不处理` / `release`（释放到 exe 同目录+切工作目录）/ `nocopy`（无复制、只读用包内、配置文件读写重定向）。
+9. **Web 服务自动适配**：自动外置 `data/` 到 exe 旁（目录联接，不改业务代码）；`src/` 布局按源码加载保持 `__file__` 层级；`manage/`等入口自动识别。
+10. **PyTorch 兼容模式**：torch 导入前设置 `KMP_DUPLICATE_LIB_OK=TRUE`、`OMP_NUM_THREADS=1` 等环境变量并启用 Proactor 事件循环。
+11. **窗口程序子进程黑框修复**：windowed 下自动给 `subprocess.Popen` 加 `CREATE_NO_WINDOW`。
+12. **exe 软件信息**：写入 Windows 版本资源（作者/版本/日期/说明/版权）。
+13. **可调严格程度**：漏库可切「最大宽松」，体积大可「严格」+「自动裁剪」，详见第 5 节。
+14. **运行时自带 VC 运行库**：产物里会带 `vcruntime140.dll`、`vcruntime140_1.dll`、`msvcp140.dll` 等（windows VC 运行库）和 `python312.dll`、第三方包 DLL，解决 Server 2016 缺运行库问题；Windows 系统 DLL 不打包（见 FAQ）。
+
+---
+
+## 2. 快速开始
+
+### 2.1 源码方式运行 GUI
+
+```bat
+run.bat
+```
+
+在「打包设置」里选项目目录（自动填入口、输出名称、输出目录、Python 解释器、猜测控制台/窗口程序），按需改选项，点「开始打包」。
+
+### 2.2 命令行最常用
+
+```bat
+python src\packer_cli.py env  D:\你的项目              :: 看检测到的 Python、入口、是否窗口程序、资源数
+python src\packer_cli.py build D:\你的项目              :: 默认单文件+控制台，输出到 <项目>\dist_packer
+python src\packer_cli.py build D:\你的项目 --ui windowed
+python src\packer_cli.py build D:\你的项目 --mode onedir --zip-onedir
+python src\packer_cli.py record D:\你的项目             :: 录制依赖（运行一遍程序，关闭窗口后保存）
+```
+
+### 2.3 把打包器自身打成 exe
+
+```bat
+build_self.bat
+```
+
+产物在 `dist\`：
+- `PyPacker.exe`：图形界面版（双击打开）
+- `PyPackerCLI.exe`：命令行版，用法 `PyPackerCLI.exe build D:\你的项目 ...`
+
+用另一个 PyPacker 打包打包器自身时：项目目录建议选 `src`（入口选 `packer_gui.py` 或 `packer_cli.py`），`_internal/src/config.py` 这类源码加载兼容也已处理；不要把 `samples/` 一起打（`samples/torch_compat` 真的会 import torch）。
+
+### 2.4 把打包器分发到其他 Windows 电脑
+
+把源码目录复制到目标电脑后，执行 `pip install "pyinstaller>=6,<8"` 再运行 `build_self.bat`；也可以直接运行 `run.bat` 或 `python src\packer_gui.py`（只需 Python 3.12 自带标准库）。
+
+---
+
+## 3. 图形界面逐项说明
+
+### 3.1 打包设置
+
+| 项 | 说明 |
+|---|---|
+| 项目目录 | 整个项目根目录（不是单个 .py）。选完自动识别入口、输出名称、输出目录、解释器 |
+| 入口文件 | 程序启动的 `.py`（相对项目目录）。可手动改；点「自动识别」重新猜。自动规则：优先 `main.py/app.py/serve.py` 等常见名，其次唯一带 `if __name__ == "__main__"` 的文件 |
+| 输出名称 | 生成的 exe 名（不含 .exe）。修改后输出目录不自动变 |
+| Python 解释器 | 默认自动选：项目 `.venv/venv` → 环境变量 `PYPACKER_PYTHON` → 系统常见路径的 3.12。可下拉/「刷新」/「浏览…」手选；**切换项目目录时保留当前已选的有效解释器，不重置**。旁边显示版本 |
+| 产物形态 | **单文件 exe**：一个 exe，首次启动解压到临时目录（大项目启动慢、可能误报）；**目录版**：exe + `_internal` 文件夹，启动快、便于排查，推荐分发/服务类程序用；「目录版同时打 zip」额外打压缩包 |
+| 控制台/窗口 | **控制台程序**：有黑窗口（能看到 print/日志/横幅）；**窗口程序（无控制台）**：GUI 程序、无黑窗，适合双击给最终用户 |
+| 图标 (.ico) | 仅支持 `.ico` 文件（不引入图片库） |
+| 输出目录 | 默认 `<项目>\dist_packer`；目录版会在其下生成 `<输出名称>\` 文件夹 |
+
+### 3.2 软件信息
+
+写入 exe 右键「属性 → 详细信息」，可全部留空（留空时不生成版本资源，仅 CLI 全空时如此；GUI 版本/日期有默认值会写入）：
+
+| 字段 | 说明 |
+|---|---|
+| 作者/单位 | 写入 PE 的 `CompanyName`；版权留空时自动生成 `© 年份 作者` |
+| 版本 | `FileVersion`/`ProductVersion`，数字部分写 `filevers`（如 `1.2.3` → `(1,2,3,0)`） |
+| 版本日期 | 默认当天，写 `Comments = 发布日期：YYYY-MM-DD` |
+| 软件说明 | `FileDescription`，留空用输出名称 |
+| 版权 | `LegalCopyright` |
+
+### 3.3 按钮与日志区
+
+| 控件 | 作用 |
+|---|---|
+| 开始打包 | 后台线程执行打包；构建期间禁用按钮，下方进度条滚动、日志实时输出 |
+| 停止打包 | 构建期间可点；立即终止 PyInstaller/Nuitka 等子进程树、清理本次临时目录，状态变「已停止」，不会留下半成品（未打包时禁用） |
+| 录制依赖（运行一遍程序） | 启动你的项目并记录实际 import 的模块；录制中按钮变「停止录制并保存」，也可以直接关闭被启动的程序窗口结束 |
+| 清除录制 | 删掉该项目的录制记录（按项目路径哈希存 `%LOCALAPPDATA%\PyPacker\recorded\`） |
+| 清空日志 | 只清界面日志框，不影响 `*.build.log` 文件 |
+| 打开输出目录 | 打包成功后可用；会先弹成功摘要，问你是否打开输出文件夹 |
+| 已录制：N 个模块 | 右上角显示当前项目已录制数量 |
+
+打包结束会弹窗显示成功/失败摘要；失败时附构建日志路径。输出目录同盘通常直接移动产物（快），跨盘则复制。
+
+---
+
+## 4. 高级选项详解（重点）
+
+「高级选项」默认折叠显示在界面中部，一般不用改；遇到问题时按下表调整。
+
+| 选项 | 默认 | 含义与何时改 |
+|---|---|---|
+| **全量收集第三方依赖（推荐）** | 勾 | 对用到的每个第三方顶层包加 `--collect-all`（子模块+包内数据+二进制）并附 metadata。**平时保持勾上**，这是防缺库的核心 |
+| **干净 venv 按 requirements.txt 安装** | 不勾 | 新建临时干净 venv（`%LOCALAPPDATA%\PyPacker\venv` 附近）并按项目 `requirements.txt` 安装后再打包。想让打包不受本机环境干扰时用；没 requirements 或装库慢/失败时不要勾 |
+| **允许自动 pip 安装 PyInstaller** | 勾 | 所选 Python 里没有 PyInstaller 时自动从 pip 镜像安装 `pyinstaller>=6,<8`；不想自动装就取消，自己先装 |
+| **打包后冒烟自检** | 勾 | 打包后启动一次生成的 exe，检测启动即崩溃/缺库；超时默认 8 秒（单文件按体积自动放宽为 `8+0.5×MB`；目录版固定用设定值）。服务器项目端口被占时可能退出码 1，注意看提示 |
+| **PyTorch 兼容模式** | 遇 torch 自动勾 | 仅对 torch 项目需要：运行时设 `KMP_DUPLICATE_LIB_OK=TRUE`、`OMP_NUM_THREADS=1`、`TORCH_SHOW_CPP_STACKTRACES=0`、`TORCH_USE_CUDA_DSA=0`、`CUDA_DEVICE_ORDER=PCI_BUS_ID`（不覆盖已有值）+ Proactor 事件循环。普通项目不用勾 |
+| **窗口程序隐藏子进程黑框** | 勾 | windowed 模式下目标程序调用 `subprocess` 会自动加 `CREATE_NO_WINDOW`；若你的程序自己需要弹控制台，取消勾选 |
+| **GUI 框架也全量收集** | 不勾 | 默认 PyQt5/6/PySide2/6 按 PyInstaller 内置 hook 收集（体积小）；怀疑 Qt 插件/模块漏收时勾上（体积会明显增大） |
+| **自动裁剪未用可选子模块** | 勾 | 项目未引用 `onnxruntime.transformers/quantization/tools` 时自动加 `--exclude-module`，防止 onnxruntime 可选子包连坐把 torch/matplotlib 等拉进来。**放宽模式会自动忽略此项**；确实需要这些子模块时取消勾选（或 `--no-auto-trim`） |
+| **数据文件处理** | 不处理 | 目标程序按相对路径读自身资源时用：`不处理` / `释放到 exe 同目录（release）` / `无复制（只读+配置重定向，nocopy）`。详见第 9 节 |
+| **pip 镜像地址** | 空 | 留空用系统 pip 配置；可填私有 PyPI 镜像地址（如 `http://pypi.example.com/simple`），自动装 PyInstaller 或干净 venv 装 requirements 时使用 |
+| **附加 hidden-import** | 空 | 逗号分隔，强制带上的模块（如 `win32api,pkg.sub`）。漏库又不想整体放宽时用 |
+| **排除模块** | 空 | 逗号分隔，强制排除的模块（如 `matplotlib,tests`）。体积太大、确定不用某重库时用 |
+| **额外全量收集包** | 空 | 逗号分隔，对额外包做 `--collect-all`（比如动态导入、字符串没扫到的 `mediapipe,tensorflow`）；比 hidden-import 更全（带数据/二进制） |
+| **自定义 hook 目录** | 空 | 逗号分隔目录，里面放 `hook-包名.py`（PyInstaller hook：可 add datas/binaries/hiddenimports）；复杂库需要专用 hook 时用 |
+| **额外 runtime hook** | 空 | 逗号分隔 `.py` 文件，目标 exe 启动时执行（在所有业务代码前），用于打补丁/设环境变量 |
+| **外置数据目录** | 空（自动） | 留空自动识别项目根下 `data`/`instance` 中带强特征的运行期数据（`secret.key`/`master.json`、`-wal/-journal`，或 `.db` 且带 `backup`/`uploads` 子目录）并外置到 exe 旁（仅目录版；运行时用目录联接实现，包内不携带原数据）；只有样例 `.db` 不会自动识别，可手动填目录名；填 `off` 关闭。Web/Flask 项目按第 9 节操作即可 |
+| **无复制时重定向配置** | 空 | `nocopy` 模式额外指定要重定向读写的配置文件（逗号分隔，可用 `*` 通配）；留空自动识别 json/ini/cfg/conf/yaml/yml/toml |
+| **字符串动态扫描** | 仅带点（标准） | 见第 5 节：`仅带点（标准）` / `任意词（放宽，最大宽松）` / `关闭（严格）` |
+| **打包引擎** | PyInstaller（默认） | `PyInstaller（默认）` 或 `Nuitka（本机小工具，需 C 编译器）`。Nuitka 适合本机小工具（启动较快、源码编译保护），不支持数据文件处理/外置数据目录/hook 目录/额外 runtime hook；Web、OCR、torch、大库项目继续用 PyInstaller（详见第 17 节） |
+
+> 多个输入框都支持中文顿号、英文逗号分隔（`split` 同时识别 `,` 和 `、`）。
+
+---
+
+## 5. 三档收集规则：标准 / 放宽 / 收紧
+
+打包器历史上针对实际案例收紧过几处规则（避免把本机环境里的多余库拖进来）。现在把它们做成可调，原则是：**漏库就放宽，体积太大就收紧**。
+
+### 5.1 三档对比
+
+| | 关闭（严格） | 仅带点（标准，默认） | 任意词（放宽） |
+|---|---|---|---|
+| 字符串扫描范围 | 不扫字符串 | 含动态 import 调用的文件里、且带点模块路径 | **扫描项目全部 `.py` 所有字符串**（含单段包名） |
+| GUI 框架收集 | 按开关（默认内置 hook 精简） | 按开关 | **自动全量收集**（忽略开关） |
+| 自动裁剪 onnxruntime 可选子模块 | 按开关 | 按开关 | **自动关闭**（不排除） |
+| warn 补全过滤 | 过滤 Python2/弱候选，候选上限 400 | 同左 | **不过滤弱候选与 Python2**，候选上限 2000 |
+| 适用 | 体积优先 | 日常推荐 | **复杂项目、怀疑隐藏库没被静态扫到、不成功就放宽** |
+
+选「任意词（放宽）」时界面会把「自动裁剪」勾去掉、「GUI 框架全量」勾上，构建日志会打印：
+`宽松模式（任意词）：扫描全部文件字符串；自动全量收集 GUI 框架；关闭自动裁剪；放宽 warn 补全过滤`
+
+### 5.2 漏库时怎么放宽（按建议顺序）
+
+1. 先看构建日志/崩溃日志报的模块名；能在界面「附加 hidden-import」填上就填（最小改动）
+2. 仍漏：把「字符串动态扫描」改 **任意词（放宽）**（会自动关裁剪、全开 GUI 收集、全文件扫描）
+3. 再把模块名填「额外全量收集包」（缺的是包内数据/二进制时 hidden-import 不够）
+4. 数字/图像/OCR/云 SDK 等大库需要专用 hook 时，填「自定义 hook 目录」或「额外 runtime hook」
+5. 运行时才动态导入的：点「录制依赖」把功能都点一遍再重打
+
+注意：如果构建环境是很杂的 base 环境（含 torch/numpy 等很多库），「任意词（放宽）」可能把源码里提到过的库名（比如注释外的版本探测字符串 `"torch"`）也收进去，体积变大；最好用项目自己的干净 venv 打包，或只在确实漏库时临时切放宽。
+
+### 5.3 体积过大时怎么收紧
+
+1. 「字符串动态扫描」改 `仅带点（标准）` 或 `关闭（严格）`
+2. 勾选「自动裁剪未用可选子模块」
+3. 取消「GUI 框架也全量收集」
+4. 用「排除模块」去掉确定不用的重库（如 `torch,matplotlib,IPython,tests`）
+5. 用「干净 venv + requirements.txt」避免把开发环境里的其他库带进来
+6. 本来就是目录版/单文件：大项目优先目录版（免解压、体积直观）
+
+---
+
+## 6. 录制依赖详解
+
+### 6.1 用法
+
+GUI：
+1. 选好项目目录和入口 → 点「录制依赖（运行一遍程序）」
+2. 程序被启动后，**像真实用户一样把各个功能都点一遍**（登录、各页面、导入导出、OCR、打开文件、特殊按钮……）
+3. 关闭被启动的程序，或回到界面点「停止录制并保存」
+4. 右上角显示「已录制：N 个模块」，下次打包自动带上；点「清除录制」可删掉
+
+CLI：
+
+```bat
+python src\packer_cli.py record D:\你的项目
+python src\packer_cli.py clear-record D:\你的项目
+python src\packer_cli.py build D:\你的项目 --no-recorded   :: 本次不用录制记录
+```
+
+### 6.2 原理与边界
+
+- 启动项目时注入 `sys.meta_path` 记录器 + `sys.addaudithook("import")`，记录所有实际发生的 import 模块名
+- 过滤掉标准库，只保留本环境能 import 到的第三方模块；存到 `%LOCALAPPDATA%\PyPacker\recorded\<项目路径哈希>.txt`（每项目独立，按绝对路径算哈希）
+- 打包时加载记录，把模块所属顶层包加入全量收集
+
+**能覆盖**：懒加载、`importlib.import_module(变量)`、插件扫描、只在某按钮/某分支触发的库——只要录制时走过了那个分支。
+
+**不能保证 100% 不漏，它覆盖不到的**：
+- 录制时没点到的功能/页面/异常分支
+- 依运行环境才走的分支（有无串口/GPU、环境变量、配置文件开关）
+- 从外部目录动态加载的插件（不在构建环境 site-packages）
+- 运行时才需要的数据文件（包内数据靠 collect-all，项目自身数据靠数据文件处理/外置目录）
+- `ctypes.WinDLL(绝对路径)` 直接加载的 DLL（录制只记 Python import）
+- 运行时下载/生成的模型或组件
+
+所以它是与静态扫描、全量收集、自检、崩溃日志互补的兜底，不是万能；配合「漏库放宽」更稳。
+
+---
+
+## 7. 命令行完整参考
+
+### 7.1 子命令
+
+```bat
+python src\packer_cli.py build <项目目录> [选项]   打包
+python src\packer_cli.py record <项目目录> [选项]  录制依赖
+python src\packer_cli.py env [项目目录]            查看解释器/入口/资源数/录制数
+python src\packer_cli.py clear-record <项目目录>   清除录制记录
+```
+
+`record` 选项：`--entry`、`--python`。
+`build` 默认值：控制台、单文件、自动入口、输出 `<项目>\dist_packer`、全量收集开、自动装 PyInstaller 开、自检开超时 8 秒、标准扫描、自动裁剪开。
+
+### 7.2 build 参数表
+
+**基础**
+| 参数 | 说明 |
+|---|---|
+| `--entry x.py` | 入口，相对项目目录；默认自动识别 |
+| `--name 名称` | 输出 exe 名（默认项目目录名） |
+| `--mode onefile\|onedir` | 单文件（默认）/ 目录版 |
+| `--ui console\|windowed` | 控制台（默认）/ 窗口程序（无控制台） |
+| `--icon x.ico` | 图标（仅 .ico） |
+| `--output DIR` | 输出目录（默认 `<项目>\dist_packer`） |
+| `--python path\python.exe` | 指定解释器（默认自动探测） |
+| `--clean-venv` | 新建干净 venv 并按 requirements.txt 安装 |
+| `--pip-index URL` | pip 镜像地址 |
+| `--no-auto-install` | 缺 PyInstaller 时不自动安装 |
+| `--no-selfcheck` / `--selfcheck-timeout 8` | 关自检 / 自检等待秒数 |
+| `--zip-onedir` | 目录版同时打 zip |
+| `--pyi-log-level DEBUG\|INFO\|WARN\|ERROR` | PyInstaller 日志级别，默认 `WARN`（排查改 `INFO`） |
+
+**收集规则**
+| 参数 | 说明 |
+|---|---|
+| `--no-collect-all` | 关闭第三方包全量收集（不推荐） |
+| `--collect-all-gui` | GUI 框架也全量收集（默认按内置 hook 精简） |
+| `--scan-strings off\|dotted\|any` | 字符串动态扫描：`dotted` 仅带点（默认）/ `any` 最大宽松 / `off` 严格 |
+| `--engine pyinstaller\|nuitka` | 打包引擎：`pyinstaller`（默认）/ `nuitka`（本机小工具，需要 C 编译器；Nuitka 会自动使用/下载 MinGW64） |
+| `--auto-trim` / `--no-auto-trim` | 自动排除未使用的 onnxruntime 可选子模块，默认开 |
+| `--hidden-import a,b` | 附加 hidden-import |
+| `--exclude-module a,b` | 排除模块 |
+| `--extra-collect pkg1,pkg2` | 额外全量收集包 |
+| `--hook-dir DIR[,DIR]` | 自定义 hook 目录 |
+| `--runtime-hook FILE[,FILE]` | 额外 runtime hook 文件 |
+| `--no-recorded` | 本次不使用录制依赖记录 |
+
+**数据与运行时**
+| 参数 | 说明 |
+|---|---|
+| `--data-mode none\|release\|nocopy` | 数据文件处理，默认 none |
+| `--config-files a.json,b*.ini` | nocopy 时额外重定向的配置文件 |
+| `--redirect-dir data[,dir2]` | 外置数据目录；留空自动识别，`off` 关闭；仅目录版 |
+| `--torch-compat` | PyTorch 兼容运行时设置 |
+| `--fix-subprocess` / `--no-fix-subprocess` | 窗口程序隐藏子进程黑框，默认开 |
+
+**exe 软件信息**
+| 参数 | 说明 |
+|---|---|
+| `--author 张三` | 作者/单位（CompanyName，并作为默认版权） |
+| `--version 1.2.3` | 版本号（FileVersion/ProductVersion） |
+| `--release-date 2026-12-20` | 版本日期（默认当天，写 Comments） |
+| `--description 说明` | 文件描述 |
+| `--copyright © 2026 张三` | 版权 |
+
+### 7.3 常用示例
+
+```bat
+:: 普通控制台程序
+python src\packer_cli.py build samples\hello_cli
+
+:: Tkinter 窗口程序（无控制台）
+python src\packer_cli.py build samples\tk_window --ui windowed
+
+:: 第三方库样例（全量收集 openpyxl）；故意排除可验证自检报缺库
+python src\packer_cli.py build samples\third_party
+python src\packer_cli.py build samples\third_party --exclude-module openpyxl --name tp_missing
+
+:: 动态导入 + 录制依赖
+python src\packer_cli.py record samples\dynamic_pkg
+python src\packer_cli.py build samples\dynamic_pkg
+
+:: 数据文件：释放到 exe 同目录 / 无复制+配置重定向
+python src\packer_cli.py build samples\rel_data --data-mode release
+python src\packer_cli.py build samples\rel_data --data-mode nocopy
+
+:: PyTorch 兼容 / 窗口子进程修复 / 多进程
+python src\packer_cli.py build samples\torch_compat --torch-compat
+python src\packer_cli.py build samples\win_subproc --ui windowed
+python src\packer_cli.py build samples\mp_spawn
+
+:: 复杂库样例（需 matplotlib/opencv-python/openpyxl）
+python src\packer_cli.py build samples\complex_libs
+
+:: 写软件信息
+python src\packer_cli.py build samples\hello_cli --name hello_meta ^
+  --author 张三 --version 1.2.3 --release-date 2026-12-20 ^
+  --description "演示工具" --copyright "© 2026 张三"
+
+:: Web 服务（Flask + waitress）：目录版 + 控制台 + 自动外置 data
+python src\packer_cli.py build D:\my-web-app ^
+  --entry src/serve.py --mode onedir --ui console --name ar_server
+
+:: 漏库时放宽
+python src\packer_cli.py build D:\项目 --scan-strings any
+
+:: 额外全量收集 + 自定义 hook + 额外 runtime hook
+python src\packer_cli.py build D:\项目 --extra-collect mediapipe --hook-dir D:\hooks --runtime-hook D:\rth.py
+```
+
+---
+
+## 8. 打包过程、日志与自检
+
+构建日志固定 6 步（同时写 `<输出目录>\<名称>.build.log`）：
+
+| 步骤 | 内容/日志关注点 |
+|---|---|
+| 项目/入口/输出/外置数据目录 | 确认入口是否正确（Web 项目应为 `src/serve.py`）；`外置数据目录…` 或 `已启用外置数据目录，忽略…` |
+| 步骤 1/6 检查 Python 环境 | 基础解释器与版本、构建目录（英文临时目录）、PyInstaller 版本 |
+| 步骤 2/6 扫描项目模块与依赖 | 本地模块数/文件数；`自动排除未使用的可选子模块`（如有）；动态导入警告；`全量收集第三方包：…`（**检查是否多收了奇怪库**）；数据文件处理、PyTorch 兼容、额外选项 |
+| 步骤 3/6 调用 PyInstaller 打包 | 第 1 遍；如需 warn 补全会有「调用 PyInstaller（第 2 遍）」及 `warn 补全 N 个确实缺失的模块…`；PyInstaller 警告摘要（按类聚合：可忽略/需关注） |
+| 步骤 4/6 输出产物 | 移动或复制到输出目录 |
+| 步骤 5/6 冒烟自检 | 启动 exe 检测；见下 |
+| 步骤 6/6 完成 | 用时、成功/失败报告 |
+
+**常见日志提示含义**
+- `警告：检测到 N 处无法静态确定的动态导入（serve.py:63）`：代码里有变量参数的 `import_module`/`__import__`（如打印依赖版本），若对应包已静态导入/全量收集可忽略；否则用录制依赖或 hidden-import
+- `警告：检测到代码引用了资源文件 xxx，但数据文件处理=不处理…`：见第 9 节
+- `警告：工程使用了 multiprocessing，但入口文件未调用 freeze_support()`：多进程 spawn 入口需 `if __name__ == "__main__":` 下第一行 `multiprocessing.freeze_support()`（参考 `samples/mp_spawn`）
+- `宽松模式（任意词）：…`：当前处于最大放宽档
+- `PyInstaller 警告摘要：可忽略 … / 需关注 …`：无害警告聚合（Anaconda 提示、可选子模块、MKL、ctypes 跨平台路径、pycparser 生成表等）；仍单列的“需关注”通常是某个库的可选依赖缺失，一般不影响主功能
+- `warn 文件共 N 条缺失模块，过滤跳过：…`：说明补全只过滤掉不可用/弱候选；强需求候选会重打第 2 遍
+
+**自检判定**
+- 控制台程序：退出码 0 → 通过；退出码 1 且无崩溃输出 → 记「程序启动后退出（可能是无参数时的正常提示）」；启动期 Python 异常（如 `ModuleNotFoundError`）→ 失败并显示末尾错误
+- 窗口程序：运行满超时仍未崩溃 → 通过（提示“已启动并在运行”）；提前退出码非 0 且无崩溃日志 → 失败
+- 超时：默认用设定值；单文件按 `max(设定值, 8+0.5×MB)` 自动放宽；目录版不放大
+- 服务器类程序自检会在本机端口试启动几秒；若端口被旧服务占用，可能退出码 1，先停旧服务或看日志区分
+
+---
+
+## 9. 数据文件与 Web 服务打包
+
+### 9.1 目标程序怎么读文件，决定用哪种选项
+
+| 程序行为 | 推荐选项 | 启动后行为 |
+|---|---|---|
+| 用 `sys._MEIPASS`/`__file__` 兼容写法读包内资源 | 不处理 | 只需把资源随项目打包（默认会自动打进包） |
+
+> 目录版重新打包会替换 `_internal` 与 exe，但会**保留** exe 同目录下已有的其他文件/目录（如 `data/`、release 释放的配置）并恢复回来；release 模式升级时也不会覆盖用户已改的配置类文件（json/ini/cfg/conf/yaml/yml/toml）。仍建议部署前备份重要数据库。若数据/文件被占用导致无法移动，构建会在删除原目录前中止并报错，不会静默删除。`--zip-onedir` 生成的 zip 只含新 exe 与 `_internal`，不含 exe 旁保留的 `data/` 等数据。
+| 相对路径读配置/模型（`open("config.json")`、`torch.load("x.pth")`）且要写回/放同目录 | **释放到 exe 同目录（release）** | 把非代码资源释放到 exe 旁（按指纹+大小跳过已最新文件），chdir 到 exe 目录；exe 目录不可写时回退 `%LOCALAPPDATA%\PyPacker\data\<名称>` |
+| 不想复制资源、只读数据用包内；配置要可写 | **无复制（nocopy）** | chdir 到 `_MEIPASS`；配置/ini/json 等读写重定向到 `%APPDATA%\PyPacker\userdata\<名称>`（首次写从包内复制默认值）；可用「无复制时重定向配置」追加通配 |
+| Web 服务把数据库/上传放项目根 `data/`（如 Web 看板、登记系统） | 外置数据目录留空自动识别（数据文件处理保持不处理） | 打包时自动排除 `data/`（不把真实数据/密钥打进包）；运行时用目录联接把包内 `data` 指向 **exe 同目录 `data/`**，持久保存 |
+
+> 自动识别的条件较保守：`data/` 或 `instance/` 里要有 `secret.key`/`master.json`、数据库 `.db-wal/.db-journal`，或同时有 `.db` 与 `backup`/`uploads` 子目录；只有样例 `.db` 时不会自动外置（需要时手动填「外置数据目录」）。单文件模式下自动识别只会给警告并忽略外置；显式指定 `--redirect-dir data` 在单文件模式会直接报错。
+
+注意：
+- release/nocopy 与「外置数据目录」同时设置时，新版会自动忽略 release/nocopy（日志提示），避免把 `run.bat`/`tools` 等源码脚本释放到 exe 旁
+- 单文件模式与「外置数据目录」：自动识别时只给警告并忽略外置（原目录随包携带，写入不持久）；显式指定 `--redirect-dir data` 会明确报错，请改用目录版
+- 发布服务器/对外分发的 Web 后端：把原来项目的 `data\` 整个目录拷到 exe 同目录（覆盖首次启动自动建的空库），即可迁移账号/记录
+
+### 9.2 Flask/Waitress 等 Web 后端打包
+
+以 Flask 看板 / 登记系统等 Web 后端为例：
+
+1. GUI 选项目目录（原项目），入口自动/手动选 `src/serve.py`；产物形态选「目录版」（建议同时打 zip）；程序类型选「控制台程序」；数据文件处理选「不处理」；外置数据目录留空（自动识别 `data`）
+2. 得到 `dist_packer\<名称>\<名称>.exe` + `_internal\` + `data\`
+3. 拷贝到部署目录（普通用户可写，如 `D:\deploy\my-web-app\`），放好旧 `data\`，直接运行 exe（黑窗口显示地址）
+4. **改配置不用重打**：`src/` 布局兼容让部署机可直接编辑 `_internal\src\config.py`（端口 `PORT`、共享目录 `SHARE_ROOT`、`SITE_URL` 等），重启 exe 生效
+5. 单文件模式对自动识别的外置数据目录只警告并忽略（原目录随包携带），显式 `--redirect-dir data` 才报错；如项目没 `data/` 目录但依赖源码 `tools/*.py` 之类的旧 `run.bat`：**打包后只运行 exe，不要运行被释放/复制的旧 run.bat**
+
+`src/` 布局兼容原理：包内存在 `src/<模块>.py` 时，顶层模块优先从包内源码文件加载（`_prefer_bundled_sources`），使 `Path(__file__).resolve().parent.parent` 仍指向包根，Flask 的模板/静态、`schema.sql`、`config.__file__` mtime 都正常。它只接管**顶层 `.py` 模块**，且会跳过标准库/内置模块名与包根已有同名模块；`src/` 下带 `__init__.py` 的包内模块仍由冻结模块加载。环境变量 `PYPACKER_NO_SRC_PREFERENCE=1` 可关闭。运行时还会把 `src/` 下的非代码资源（如 `src/web`）映射到包根 `_MEIPASS/<同名>`，兼容按 `_MEIPASS/web` 找页面的项目；使用外置数据目录的服务程序自动启用单实例互斥。
+
+---
+
+## 10. 运行时钩子与扩展
+
+打包器会给目标 exe 自动注入运行时钩子（模板 `src/runtime_hook_pypacker.py`），功能：
+- 窗口程序崩溃/未捕获异常：写 `%LOCALAPPDATA%\PyPacker\crashlogs\`，弹窗显示摘要（设 `PYPACKER_NO_POPUP=1` 不弹窗；`PYPACKER_CRASH_DIR` 可改日志目录）
+- 数据文件 release/nocopy 处理；外置数据目录目录联接；src 源码优先加载
+- PyTorch 兼容环境变量 + Proactor 策略（勾选时）
+- windowed 子进程 `CREATE_NO_WINDOW`（勾选时）
+- 外部额外 runtime hook 会排在打包器钩子之后执行
+
+需要给第三方库补数据/二进制/隐藏导入时，用「自定义 hook 目录」放 PyInstaller hook，例如 `hook-myocr.py`：
+
+```python
+from PyInstaller.utils.hooks import collect_all
+datas, binaries, hiddenimports = collect_all("myocr")
+```
+
+`--runtime-hook` 额外钩子文件示例（在业务代码前设置环境变量）：
+
+```python
+import os
+os.environ.setdefault("MY_LIB_HOME", r"C:\data\mylib")
+```
+
+---
+
+## 11. exe 软件信息
+
+在 GUI「软件信息」填写或 CLI 传 `--author/--version/--release-date/--description/--copyright`。写入 Windows 版本资源后：右键 exe →「属性 → 详细信息」可见作者/单位与版本、文件说明、版权、发布日期（在注释里）。
+
+```bat
+python src\packer_cli.py build samples\hello_cli --name hello_meta ^
+  --author "张三" --version 1.2.3 --release-date 2026-12-20 ^
+  --description "示例桌面工具" --copyright "© 2026 张三"
+```
+
+命令行 5 个参数全空时不写版本资源（旧行为）；GUI 默认带版本 1.0.0 与当天日期。中文以 ASCII 转义写入资源，不受系统编码影响。
+
+---
+
+## 12. 常见问题 FAQ
+
+**Q1：打包成功但运行缺库 / 报 `ModuleNotFoundError`？**
+看日志或 `%LOCALAPPDATA%\PyPacker\crashlogs` 的模块名：先把模块填「附加 hidden-import」；缺数据/二进制用「额外全量收集包」；还不确定就把「字符串动态扫描」改 **任意词（放宽）**；再点「录制依赖」跑一遍；必要时自定义 hook/runtime hook。
+
+**Q2：打包后体积特别大 / 构建特别慢？**
+看日志「全量收集第三方包」是否多了不用的库：清理构建 venv（用干净 venv 或项目 venv）、排除模块（如确定不用 torch/matplotlib/tests）、字符串扫描保持 `仅带点（标准）`、勾选「自动裁剪未用可选子模块」、取消「GUI 框架也全量收集」。目录版比单文件启动快也更便于排查。
+
+**Q3：OCR/onnxruntime 项目日志出现 torch，但项目没用到 torch？**
+v1.5.2 起已处理：普通字符串（如 `md.version("torch")`）不当依赖；未使用的 onnxruntime 可选子模块自动排除。若确实需要这些子模块：取消「自动裁剪」或 `--no-auto-trim`；「任意词（放宽）」也会自动关闭裁剪。
+
+**Q4：自检失败「窗口程序异常退出（退出码 1）」？**
+常见原因：① 按相对路径读配置/模型资源但数据文件处理=不处理 → 改 release/nocopy（新版构建时会预警）；② 程序自身初始化失败（如未找到串口/登录失败主动 exit(1)）；③ 窗口程序没有任何输出，只能看是否有崩溃日志或临时自己用控制台模式打一次看 print。日志写 `%LOCALAPPDATA%\PyPacker\crashlogs`。
+
+**Q5：自检失败提示「端口已被占用」/启动后退出？**
+目标程序若是服务器（Flask/waitress），先停掉正在运行的旧服务；或改输出目录 `_internal\src\config.py` 的端口后重启；或构建时 `--no-selfcheck`。
+
+**Q6：目标程序双击没反应 / 弹窗闪退？**
+看 `%LOCALAPPDATA%\PyPacker\crashlogs`；确认入口选对（Web 项目选 `src/serve.py`，不是只创建 Flask app 的 `src/app.py`）；窗口程序看不到 print 输出，排查时可临时用 `--ui console` 打一版。
+
+**Q7：服务器无管理员权限、缺 `vcruntime140_1.dll`、装不了 Python？**
+打包产物自带 Python 与 VC 运行库 DLL（`_internal` 下可看到 `vcruntime140.dll`/`vcruntime140_1.dll`/`msvcp140.dll` 等），直接发目录版即可，不再依赖服务器上的 Python 安装或系统 VC 运行库。但 Windows 系统 DLL（kernel32/user32/ws2_32 等）不打包（目标 Windows 自带），外部组件（浏览器/ffmpeg/驱动）仍需单独提供。
+
+**Q8：打包后修改 `_internal/src/config.py` 有用吗？**
+`src/` 布局的项目（入口在 `src` 下、顶层导入）有效，因为模块从包内源码加载；其它普通单文件/目录项目里的 `.py` 已被编译进 PYZ，改 `.py` 不生效，需要重打包。
+
+**Q9：离线环境 / 没装 PyInstaller？**
+打包器本体零第三方依赖可直接跑，构建目标时需要目标 Python 里装 PyInstaller 6.x；可填「pip 镜像地址」或提前 `pip install "pyinstaller>=6,<8"`；缺的时候默认自动装，不想自动装取消勾选/`--no-auto-install`。
+
+**Q10：程序用了 `multiprocessing` 冻结后反复启动/卡住？**
+入口 `if __name__ == "__main__":` 下第一行加 `multiprocessing.freeze_support()`；构建时漏写会给出警告。
+
+**Q11：`run.bat` 报找不到 `tools\freeport.py` / 打包目录里为什么有 run.bat？**
+打包后只运行 exe；`run.bat` 是源码启动脚本，旧版 release 模式会把它当普通资源释放到 exe 旁，新版启用外置数据目录后会自动忽略 release，不再释放。端口占用时关掉旧服务或改配置端口即可。
+
+**Q12：录制依赖录完还是缺库？**
+录制的只是本次运行实际 import 的模块；把功能都点一遍，必要时换宽松扫描/额外全量收集/hidden-import；ctypes 直接加载的 DLL 与外部数据不会被录制。
+
+**Q13：单文件和目录版怎么选？**
+给人双击使用的小工具：单文件方便（首次启动解压慢）；大项目、服务类程序、需要排查问题：**目录版 + zip** 更稳更快；Web 服务必须目录版（外置数据目录）。首次运行 SmartScreen 提示“未知发布者”点仍要运行（无签名）。
+
+**Q13.5：窗口/GUI 程序报 `ImportError: DLL load failed while importing _tkinter: 找不到指定的模块`？**
+构建日志里的 PyInstaller 警告会提示缺 `tcl86t.dll`/`tk86t.dll`（之前被误归类为可忽略，现已标为「需关注：关键运行时库缺失」）。v1.6.2 起构建子进程会把所选 Python 的 `Library\bin`（conda 的 tcl/tk DLL 所在）放到 PATH 最前，即使从 PyCharm/精简终端启动也能正确收集；重新打包即可。
+
+**Q13.6：桌面程序报 `找不到界面文件：...\_internal\web\index.html`，但 src/web 明明在？**
+程序按 `_MEIPASS/web` 找资源，而 src 布局原先把文件放在 `_MEIPASS/src/web`。v1.6.2 起运行时会把 `_MEIPASS/src/` 下的非代码资源（web、templates、static 等）映射到 `_MEIPASS/<同名>`（目录用联接/复制兜底），不用改项目代码。
+
+**Q13.7：Web 服务第一次能打开，网页端报错/后续闪退？**
+常见原因是同一目录重复启动了多个服务实例：端口检查与绑定之间有空档，两个实例同时初始化 SQLite WAL 会报 `database is locked`/`unable to open database file`，后台通知线程也可能报 OperationalError。v1.6.2 起使用外置数据目录的服务程序在启动最早期会获取按 exe 目录命名的单实例互斥体：已有实例时弹出/打印「服务已在运行」并退出，不再抢端口和写库。请删掉旧 `dist_packer` 产物用新版重打。
+
+**Q14：打包目录/项目路径含中文可以吗？**
+可以；构建时自动用英文临时目录（优先 `PYPACKER_WORK` 或输出同盘 `<盘>:\PyPackerWork`，再回退 `%LOCALAPPDATA%\PyPacker\work` / `%TEMP%\PyPackerWork`），避开中文路径构建问题。
+
+---
+
+## 13. 环境变量
+
+| 变量 | 作用 |
+|---|---|
+| `PYPACKER_PYTHON` | 指定默认 Python 解释器（自动探测时优先） |
+| `PYPACKER_WORK` | 指定构建临时目录（英文路径） |
+| `PYPACKER_NO_SRC_PREFERENCE=1` | 关闭 `src/` 布局源码优先加载 |
+| `PYPACKER_CRASH_DIR` | 覆盖目标 exe 崩溃日志目录 |
+| `PYPACKER_NO_POPUP=1` | 窗口程序崩溃时不弹提示框（仍写日志） |
+
+打包器状态目录：`%LOCALAPPDATA%\PyPacker\`（`recorded/` 录制记录、`crashlogs/` 崩溃日志、`data/` release 回退数据、`userdata/` nocopy 配置；`%APPDATA%\PyPacker\userdata\<名称>` 用于 nocopy 配置）。
+
+---
+
+## 14. 目录结构
+
+```
+PyPacker/
+├── README.md                 本文件（完整使用说明）
+├── LICENSE                   MIT 许可证
+├── requirements.txt          PyInstaller 版本要求
+├── run.bat                   双击启动 GUI（源码方式）
+├── build_self.bat            把打包器自身打成 dist\PyPacker.exe 与 PyPackerCLI.exe
+├── src/
+│   ├── packer_core.py        核心：扫描/收集/调 PyInstaller 或 Nuitka/自检/录制（仅标准库）
+│   ├── packer_cli.py         命令行（build / record / env / clear-record）
+│   ├── packer_gui.py         Tkinter 图形界面
+│   └── runtime_hook_pypacker.py  注入目标 exe 的运行时钩子模板
+├── samples/
+│   ├── hello_cli/            控制台最小样例
+│   ├── tk_window/            Tkinter 窗口样例
+│   ├── dynamic_pkg/          动态导入+资源样例
+│   ├── third_party/          openpyxl 第三方库样例
+│   ├── rel_data/             数据释放/无复制样例
+│   ├── torch_compat/         PyTorch 兼容环境变量样例
+│   ├── win_subproc/          窗口程序子进程黑框修复样例
+│   ├── mp_spawn/             multiprocessing spawn 样例
+│   └── complex_libs/         matplotlib+opencv+openpyxl 复杂库样例
+└── verify.md                 逐项验证步骤（含预期输出）
+```
+
+---
+
+## 15. 修改指南
+
+| 想改什么 | 打开 | 改哪里 |
+|---|---|---|
+| 默认单文件还是目录版 | src/packer_gui.py | `var_mode = tk.StringVar(value="onefile")` |
+| 自检默认等待秒数 | src/packer_gui.py | `var_timeout = tk.StringVar(value="8")` |
+| 全部收集开关默认值 | src/packer_gui.py | `var_collect_all = tk.BooleanVar(value=True)` |
+| PyInstaller 版本范围 | src/packer_core.py | `PYINSTALLER_SPEC = "pyinstaller>=6,<8"` |
+| 复制项目时跳过的目录 | src/packer_core.py | `SKIP_DIRS` 集合 |
+| 自动识别入口的优先级 | src/packer_core.py | `ENTRY_PRIORITY` 元组、`detect_entry()` |
+| 哪些导入算窗口程序 | src/packer_core.py | `GUI_IMPORT_ROOTS` 集合 |
+| 哪些 GUI 框架默认精简收集 | src/packer_core.py | `GUI_HOOK_TOPS` 集合 |
+| 数据释放/重定向的配置文件范围 | src/packer_core.py | `CONFIG_EXTS`、`pick_config_files()` |
+| 数据文件指纹（换版本时更新数据） | src/packer_core.py | `data_fingerprint()` |
+| 外置数据目录自动识别/重定向 | src/packer_core.py、src/runtime_hook_pypacker.py | `detect_redirect_dirs()`、`_redirect_dirs()` |
+| src 布局源码优先加载 | src/runtime_hook_pypacker.py | `_prefer_bundled_sources()`（`PYPACKER_NO_SRC_PREFERENCE=1` 关闭） |
+| src 资源映射到包根 / 服务单实例互斥 | src/runtime_hook_pypacker.py | `_expose_src_assets()`、`_acquire_single_instance()` |
+| 自动裁剪的可选子模块清单 | src/packer_core.py | `build()` 里 `onnxruntime.transformers/quantization/tools` 判断 |
+| 字符串动态扫描严格程度/宽松模式语义 | src/packer_core.py | `BuildConfig.scan_strings`、`loose`、`effective_collect_gui`/`effective_auto_trim` |
+| Nuitka 引擎参数/入口前导代码注入 | src/packer_core.py | `_build_nuitka()`、`_nuitka_preamble()`、`_inject_python_preamble()`、`_prepare_nuitka_data()`、`_copy_nuitka_output()` |
+| 打包引擎默认值/选项 | src/packer_gui.py、src/packer_cli.py、src/packer_core.py | `var_engine`、`--engine`、`BuildConfig.engine` |
+| warn 补全的过滤规则/上限 | src/packer_core.py | `WEAK_WARN_FLAGS`、`PY2_NAME_RE`、`import_check_many()`、`candidates[:limit]` |
+| 自检超时自动放宽公式 | src/packer_core.py | `build()` 里 `eff_timeout = max(...)` |
+| 无害警告归类表 | src/packer_core.py | `_summarize_pyi_warnings()` |
+| exe 版本信息字段/模板 | src/packer_core.py | `_write_version_file()`、`_version_tuple()` |
+| 自定义 hook / 额外 runtime hook / 额外全量收集 | src/packer_core.py | `BuildConfig.hook_dirs`、`extra_runtime_hooks`、`extra_collect` |
+| PyTorch 兼容模式设置的环境变量 | src/runtime_hook_pypacker.py | `_apply_torch_compat()` 的 `defaults` |
+| 子进程修复行为 | src/runtime_hook_pypacker.py | `_fix_subprocess()` |
+| 无复制配置存放位置 | src/runtime_hook_pypacker.py | `_setup_nocopy()` 的 `user_root` |
+| 崩溃日志位置/弹窗文案 | src/runtime_hook_pypacker.py | `_crash_dir()`、`_hook()` 里的 `MessageBoxW` 文本 |
+| 构建临时目录位置 | src/packer_core.py | `_work_root()`（可用环境变量 `PYPACKER_WORK`） |
+| 录制依赖存放位置 | src/packer_core.py | `_state_dir()`（`%LOCALAPPDATA%\PyPacker\recorded`） |
+
+修改后验证：`python -m py_compile src\*.py`，再按 `verify.md` 跑相关样例。
+
+---
+
+## 16. 限制与已知问题
+
+- 需要 Windows；PyInstaller 6.x 不支持交叉编译（Windows 上打 Windows exe）
+- 无法解决 CPU 指令集限制（如老 Core 2 Duo 缺 AVX2 导致 onnxruntime/新版 numpy 无法运行）
+- 窗口程序（`--ui windowed`）没有控制台，`print/input` 不可见；排查用控制台模式或崩溃日志
+- 单文件模式每次启动解压到临时目录（大项目首次启动慢、占用临时空间），且不支持外置数据目录
+- 无代码签名证书，首次运行可能出现 SmartScreen “未知发布者”
+- 运行时下载/外部安装的组件（模型权重、浏览器、ffmpeg、Java、驱动）不会自动打包
+- 录制依赖只能覆盖实际走过的代码路径；ctypes 直接加载 DLL、动态数据与未触发功能不在录制范围
+- 「任意词（放宽）」在全文件字符串里匹配已装包名，环境很杂时可能多收包；漏库场景临时用，日常用标准档 + 干净 venv
+
+---
+
+## 17. Nuitka 打包引擎（本机小工具）
+
+v1.6.0 起可在高级选项「打包引擎」选择 **Nuitka（本机小工具，需 C 编译器）**，或 CLI 加 `--engine nuitka`。适合本机制作小工具（纯标准库、Tkinter、少量第三方库），不适合直接迁移 Web 服务/大库项目。
+
+### 17.1 编译器与环境
+
+- Nuitka 需要 C 编译器。在 Windows 上可安装 MSVC Build Tools，或让 Nuitka 自动下载 **WinLibs MinGW64**（缓存位置 `%LOCALAPPDATA%\Nuitka\Nuitka\Cache\downloads\gcc\x86_64\...`）；首次使用 Nuitka 时只要有网会自动下载（`--assume-yes-for-downloads`），离线电脑需提前装 MinGW64 或 MSVC。
+- PyPacker 调用 Nuitka 时固定加 `--mingw64`：本机同时存在 MSVC 14.3，但 MSVC 在中文 Windows 默认代码页 936 下编译含中文软件信息的 `build_definitions.h` 会报 `C2001`/`C4819`；MinGW64 没有该问题。
+- **Tcl/Tk 隔离**：打包子进程会清除宿主环境变量 `TCL_LIBRARY/TK_LIBRARY/TCLLIBPATH`，Nuitka 走 tk-inter 时还会按所选解释器自动加 `--tcl-library-dir/--tk-library-dir`（指向所选 Python 自带的 `tcl8.6`/`tk8.6` 目录）。否则宿主环境若指向 tcl9.0（例如某些终端/PyCharm 配置），会把 Tcl 9 数据配到 8.6 的 `_tkinter` 上，运行时报 `Tcl wasn't installed properly`。
+- Nuitka 自身通过 pip 安装到构建解释器（受「允许自动 pip 安装」控制），要求 `nuitka>=2.4`。
+
+### 17.2 支持/不支持的功能
+
+| 功能 | Nuitka 引擎 |
+|---|---|
+| 单文件 / 目录版、控制台 / 窗口程序、图标 | 支持 |
+| 软件信息（作者/版本/说明/版权） | 支持（写 Windows 版本资源；Nuitka 没有 Comments 日期字段） |
+| 项目资源文件（assets 等非 `.py` 文件） | 支持：自动收集并放到 exe 同目录（`__file__` 相对读取可用） |
+| 第三方包 / 动态导入 / 附加 hidden-import / 排除模块 / 额外全量收集 | 支持：分别映射为 `--include-package`、`--include-module`、`--nofollow-import-to` |
+| Tkinter / PyQt5 / PyQt6 / PySide2 / PySide6 | 自动启用对应 Nuitka 插件（`tk-inter`、`pyqt5` 等） |
+| 运行时崩溃日志/弹窗、PyTorch 兼容模式、窗口子进程黑框修复、`multiprocessing` 警告 | 支持：入口注入前导代码实现（与 PyInstaller 钩子等价的核心功能） |
+| 字符串动态扫描 / 自动裁剪 / 录制依赖 | 支持：同样参与依赖收集与 `--include-module` 下发 |
+| **数据文件处理 release / nocopy** | **不支持**，构建时明确报错；请保持「不处理」，需要时改用 PyInstaller 引擎 |
+| **外置数据目录（Web `data/`）** | **不支持**，目录版构建时明确报错（单文件自动识别会警告并忽略外置，原目录随包携带）；网站/数据库服务请用 PyInstaller |
+| **PyInstaller hook 目录 / 额外 runtime hook 文件** | **不支持**，构建时明确报错；改用 PyInstaller 或改用 `--hidden-import` |
+| 自打包后的 PyPacker 调 Nuitka/PyInstaller | 支持：`runtime_hook_pypacker.py` 以 `.py.txt` 数据副本随 Nuitka 包携带，供 `_hook_template()` 读取 |
+
+### 17.3 实测参考（本机，MinGW64 + ccache 第二次起很快）
+
+| 样例/项目 | 引擎与形态 | 用时 | 体积 | 结果 |
+|---|---|---|---|---|
+| `samples/hello_cli`（单文件+软件信息） | Nuitka onefile | 约 16 秒 | 3.9 MB | 运行输出正常，自检通过 |
+| `samples/tk_window`（窗口） | Nuitka onedir + tk-inter | 约 13 秒 | 21.0 MB | 窗口启动 3 秒退出，自检通过 |
+| `samples/dynamic_pkg`（动态导入+资源） | Nuitka onedir | 约 9 秒 | 13.4 MB | 空目录运行读取 `assets/message.txt` 并加载 beta 插件成功 |
+| `samples/third_party`（openpyxl） | Nuitka onedir | 约 142 秒 | 96.2 MB | 运行正常；Nuitka 对大第三方库编译慢、体积大，PyInstaller 更合适 |
+| PyPacker 命令行自身（`src` 打包） | Nuitka onedir | 约 25 秒 | 33.7 MB | 能继续 `build` 其他样例（PyInstaller 引擎）通过 |
+| 含 `data/secret.key` 项目 | Nuitka 目录版 | — | — | 明确报错：Nuitka 引擎不支持外置数据目录 |
+
+### 17.4 命令示例
+
+```bat
+:: 小工具单文件（Nuitka）
+python src\packer_cli.py build D:\me\tool --engine nuitka --name MyTool --ui windowed
+
+:: 小工具目录版（启动更快）
+python src\packer_cli.py build D:\me\tool --engine nuitka --mode onedir --name MyTool
+
+:: 带软件信息
+python src\packer_cli.py build samples\hello_cli --engine nuitka --name nk_hello ^
+  --author "测试作者" --version 1.2.3 --description "Nuitka演示"
+
+:: 用 Nuitka 打包 PyPacker 命令行自身
+python src\packer_cli.py build src --entry packer_cli.py --engine nuitka --mode onedir --name nk_packer
+```
+
+### 17.5 什么时候选 Nuitka、什么时候继续 PyInstaller
+
+- **选 Nuitka**：纯标准库/Tkinter 小工具、想更快启动、想避免 PyInstaller 字节码容易被反编译、本机有编译器且不介意首次构建下载/编译
+- **继续 PyInstaller**：Web/Flask/OCR/torch/大第三方库项目（构建快、hooks 成熟、数据文件与外置数据目录已适配）、没有 C 编译器的电脑
