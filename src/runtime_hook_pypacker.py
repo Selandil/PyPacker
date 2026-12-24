@@ -458,6 +458,61 @@ def _acquire_single_instance():
 _SINGLE_INSTANCE_HANDLE = None
 
 
+def _maybe_run_bundled_script():
+    """允许用打包后的 exe 直接运行包内/包旁的 .py 工具（不用目标机另装 Python 和依赖）。
+
+    用法：exe --pypacker-run-py <脚本.py> [脚本参数...]
+    建议在 _internal 目录下运行：..\\应用.exe --pypacker-run-py tools\\import_xlsx.py --help
+    """
+    argv = sys.argv[1:]
+    flag = "--pypacker-run-py"
+    if flag not in argv:
+        return
+    idx = argv.index(flag)
+    if idx + 1 >= len(argv):
+        try:
+            print("用法：exe --pypacker-run-py <脚本.py> [脚本参数...]")
+        except Exception:
+            pass
+        raise SystemExit(2)
+    raw = argv[idx + 1]
+    rest = argv[idx + 2:]
+    bundle = getattr(sys, "_MEIPASS", "") or ""
+    script = ""
+    if os.path.isabs(raw) and os.path.isfile(raw):
+        script = raw
+    else:
+        cands = [os.path.join(os.getcwd(), raw)]
+        if bundle:
+            cands += [os.path.join(bundle, raw), os.path.join(bundle, "src", raw)]
+        for c in cands:
+            if os.path.isfile(c):
+                script = c
+                break
+    if not script or not os.path.isfile(script):
+        try:
+            print("找不到脚本：%s" % raw)
+            print("提示：先在输出目录的 _internal 文件夹下执行，或传入脚本绝对路径。")
+        except Exception:
+            pass
+        raise SystemExit(2)
+    script = os.path.abspath(script)
+    sd = os.path.dirname(script)
+    add_paths = [sd]
+    if bundle:
+        add_paths += [os.path.join(bundle, "src"), bundle]
+    for pth in add_paths:
+        if pth and os.path.isdir(pth) and pth not in sys.path:
+            sys.path.insert(0, pth)
+    sys.argv = [script] + rest
+    try:
+        import runpy
+        runpy.run_path(script, run_name="__main__")
+    finally:
+        pass
+    raise SystemExit(0)
+
+
 # ---------------------------------------------------------------- 入口执行顺序
 
 if _TORCH_COMPAT:
@@ -483,3 +538,5 @@ try:
     threading.excepthook = _thread_hook
 except Exception:
     pass
+
+_maybe_run_bundled_script()

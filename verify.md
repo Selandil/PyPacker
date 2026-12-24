@@ -53,3 +53,13 @@ build_self.bat
 ```
 
 预期：`dist\PyPacker.exe`（GUI）与 `dist\PyPackerCLI.exe` 生成；可用它们继续打包样例。
+
+## 7. 打包后运行 .py 工具（v1.6.3）
+
+```bat
+python src\packer_cli.py build samples\dynamic_pkg --mode onedir --ui console --name dyn_demo
+cd dist_packer\dyn_demo\_internal
+..\dyn_demo.exe --pypacker-run-py main.py
+```
+
+预期：与直接运行 exe 一样输出资源文件内容与 `beta` 插件内容；不存在的脚本会提示「找不到脚本」。
