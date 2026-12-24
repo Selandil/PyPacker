@@ -692,7 +692,7 @@ python src\packer_cli.py build src --entry packer_cli.py --engine nuitka --mode 
 
 ## 18. 网站附带 .py 工具使用教程
 
-打包 Web 服务（Flask/看板/登记系统等）时，项目里除了入口 `run.bat`/`src/serve.py` 之外，通常还有一些维护工具，例如 `tools\import_xlsx.py`、`tools\freeport.py`、`adduser.py`、`admin.py`、`src\selftest.py`。这些 `.py` 文件会随项目复制到输出目录的 `_internal\` 下，但网站 exe 的入口固定是 `serve.py`，**不能直接双击这些工具**。v1.6.3 起有两种使用方式。
+打包 Web 服务（Flask 等）时，项目里除了入口 `run.bat`/`src/serve.py` 之外，通常还有一些维护工具，例如 `tools\import_xlsx.py`、`tools\freeport.py`、`adduser.py`、`admin.py`、`src\selftest.py`。这些 `.py` 文件会随项目复制到输出目录的 `_internal\` 下，但网站 exe 的入口固定是 `serve.py`，**不能直接双击这些工具**。v1.6.3 起有两种使用方式。
 
 ### 18.1 打包后的目录结构
 
