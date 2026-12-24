@@ -98,6 +98,22 @@ build_self.bat
 
 把源码目录复制到目标电脑后，执行 `pip install "pyinstaller>=6,<8"` 再运行 `build_self.bat`；也可以直接运行 `run.bat` 或 `python src\packer_gui.py`（只需 Python 3.12 自带标准库）。
 
+### 2.5 使用打包后文件夹里的 .py 工具
+
+打包网站/项目时，项目里除主入口外的 `.py` 工具（如 `tools/`、根目录维护脚本等）会按原相对路径复制到输出目录的 `_internal\` 下。v1.6.3 起可直接用打包好的 exe 内置的 Python 和依赖运行它们，目标机不用另装 Python 或第三方库：
+
+```bat
+:: 先正常启动过一次网站，让 exe 旁的 data\ 与数据库初始化（_internal\data 会联接过去）
+cd D:\deploy\my-web-app\_internal
+..\my-web-app.exe --pypacker-run-py tools\my_tool.py --help
+..\my-web-app.exe --pypacker-run-py tools\my_tool.py --dry-run
+```
+
+- 在 `_internal` 目录下执行时，相对路径与源码项目根一致（`tools\...`、`src\...` 都能直接写）；`_internal\data` 是运行时目录联接，指向 exe 旁的正式 `data\`，工具操作的就是线上数据
+- 脚本也可传绝对路径；若脚本在 `_internal` 之外，直接给路径即可
+- 需要 v1.6.3+ 重新打包且使用 **PyInstaller 引擎**（Nuitka 引擎不注入此钩子）；命令行工具请用**控制台**模式打包，窗口版无控制台看不到输出
+- 目标机有 Python 且装齐依赖时，传统方式 `cd _internal && python tools\my_tool.py ...` 同样可用；没有 Python 的服务器用上面的 `--pypacker-run-py` 方式
+
 ---
 
 ## 3. 图形界面逐项说明
