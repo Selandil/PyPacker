@@ -39,6 +39,7 @@
 15. [修改指南](#15-修改指南)
 16. [限制与已知问题](#16-限制与已知问题)
 17. [Nuitka 打包引擎（本机小工具）](#17-nuitka-打包引擎本机小工具)
+18. [网站附带 .py 工具使用教程](#18-网站附带-py-工具使用教程)
 
 ---
 
@@ -688,3 +689,103 @@ python src\packer_cli.py build src --entry packer_cli.py --engine nuitka --mode 
 
 - **选 Nuitka**：纯标准库/Tkinter 小工具、想更快启动、想避免 PyInstaller 字节码容易被反编译、本机有编译器且不介意首次构建下载/编译
 - **继续 PyInstaller**：Web/Flask/大第三方库项目（构建快、hooks 成熟、数据文件与外置数据目录已适配）、没有 C 编译器的电脑
+
+## 18. 网站附带 .py 工具使用教程
+
+打包 Web 服务（Flask/看板/登记系统等）时，项目里除了入口 `run.bat`/`src/serve.py` 之外，通常还有一些维护工具，例如 `tools\import_xlsx.py`、`tools\freeport.py`、`adduser.py`、`admin.py`、`src\selftest.py`。这些 `.py` 文件会随项目复制到输出目录的 `_internal\` 下，但网站 exe 的入口固定是 `serve.py`，**不能直接双击这些工具**。v1.6.3 起有两种使用方式。
+
+### 18.1 打包后的目录结构
+
+以目录版（onedir）输出为例：
+
+```
+D:\deploy\my-web\
+├── my-web.exe                 网站主程序
+├── data\                      正式数据（数据库、上传文件、secret.key、备份等）
+└── _internal\
+    ├── src\                    网站源码与配置（src\config.py 可直接改端口/数据路径）
+    ├── tools\                  维护工具（import_xlsx.py、freeport.py 等）
+    ├── adduser.py / admin.py    根目录工具脚本
+    ├── data -> ..\data         运行时自动创建的目录联接（指向 exe 旁的 data\）
+    └── ...                      运行库与资源
+```
+
+注意：
+
+- 网站必须用**目录版（onedir）+ 控制台（console）+ PyInstaller 引擎**打包，并且使用 v1.6.3 及以上版本的 PyPacker。单文件（onefile）没有稳定的 `_internal` 目录，Nuitka 引擎不提供本文的运行钩子，窗口（windowed）模式没有控制台输出。
+- 部署或移动目录后，**先正常启动一次网站 exe**，让它初始化 `data\` 并创建 `_internal\data` 目录联接；之后工具读写的才是 exe 旁的正式数据。
+- 迁移已有数据时：先关闭网站，把原项目的 `data\` 整个复制到 exe 同目录，再启动一次 exe 验证，最后跑工具。
+
+### 18.2 方式一：用网站 exe 内置 Python 运行（推荐，目标机不需要装 Python）
+
+命令格式：
+
+```bat
+<网站 exe 的路径> --pypacker-run-py <工具脚本路径> [工具参数...]
+```
+
+推荐先进入输出目录的 `_internal` 文件夹（这个目录等价于源码项目的根目录，`tools\...`、`src\...` 等相对路径都能原样使用）：
+
+```bat
+cd /d D:\deploy\my-web\_internal
+
+:: 1) 先看帮助
+..\my-web.exe --pypacker-run-py tools\import_xlsx.py --help
+
+:: 2) 只读/试运行（强烈建议先 dry-run）
+..\my-web.exe --pypacker-run-py tools\import_xlsx.py ^
+  --file D:\data\demo.xlsx --map tools\import_map.json --dry-run
+
+:: 3) 确认真没问题后再真正执行
+..\my-web.exe --pypacker-run-py tools\import_xlsx.py ^
+  --file D:\data\demo.xlsx --map tools\import_map.json
+
+:: 根目录工具（脚本在 _internal 下）
+..\my-web.exe --pypacker-run-py adduser.py --list
+..\my-web.exe --pypacker-run-py admin.py stats
+
+:: 仅查看端口占用、不杀进程
+..\my-web.exe --pypacker-run-py tools\freeport.py --no-kill
+```
+
+说明：
+
+- `--pypacker-run-py` 会把后面的参数原样交给工具脚本，脚本里的 `if __name__ == "__main__":`、`argparse`、退出码都与 `python tools\xxx.py ...` 一致
+- 脚本路径可以是相对路径（在当前目录、`_internal`、`_internal\src` 中查找）或绝对路径；找不到时会提示「找不到脚本」
+- 运行环境：使用网站 exe 已收集的 Python 和第三方库（如 openpyxl、werkzeug、Flask 等），所以目标机**不用安装 Python**；工具的依赖在打包网站时会被一起扫描收集
+- 数据目录：运行时钩子已经先把 `_internal\data` 联接指向 exe 旁的 `data\`，工具里的 `config.BASE_DIR / "data"` 会落到正式数据；工具改的是线上库
+- 修改 `_internal\src\config.py`（如数据库路径、端口）对工具同样生效，不用重打网站
+- 建议在**停止网站服务**时做批量写入类工具（导入、清空、重建、vacuum 等）；先 `--dry-run`/备份 `data\` 再操作。`seed_demo` 这类会删库重建的工具不要在有正式数据的目录上跑
+- 把整个输出目录复制到新位置/新电脑时，`_internal\data` 联接可能还指向旧路径：**在新位置启动一次网站 exe** 即可自动按新路径重建联接
+
+### 18.3 方式二：目标机有 Python 时直接运行
+
+如果部署机器已经装了对应 Python 3.12 和 `requirements.txt` 里的依赖，也可以传统方式运行（效果一样）：
+
+```bat
+cd /d D:\deploy\my-web\_internal
+python tools\import_xlsx.py --help
+python adduser.py --list
+```
+
+同样要先启动过一次网站 exe 让 `_internal\data` 联接存在；工具使用的也是 `_internal` 下的源码与配置。
+
+### 18.4 常见问题排查
+
+| 现象 | 原因/处理 |
+|---|---|
+| 提示「找不到脚本」 | 确认在 `_internal` 目录下执行，路径写 `tools\xxx.py`；或直接传脚本绝对路径 |
+| 提示 `ModuleNotFoundError` | 工具导入了打包时未收集的库：先在源码环境跑通该工具，再在打包器里用「额外全量收集包」/`--extra-collect` 加上对应包后重打网站 |
+| `unable to open database file` / `no such table` | 网站还没正常启动过一次（`data\` 或数据库未初始化），或 `_internal\data` 联接未创建；先启动一次网站 exe；确认 exe 目录可写 |
+| 运行后没有任何输出/窗口一闪而过 | 网站 exe 是窗口（windowed）模式；请用「控制台」模式重新打包，或单独打一个控制台 exe |
+| 工具改的数据不对 | 检查执行目录是否为 `_internal`、`_internal\src\config.py` 的路径配置，以及 `_internal\data` 联接指向；确保不是拿源码目录里的一份旧数据在跑 |
+| 工具执行报错退出 | 控制台会显示完整 traceback，同时崩溃日志在 `%LOCALAPPDATA%\PyPacker\crashlogs`；按提示修复或加依赖后重打 |
+| 端口被占用导致工具/网站起不来 | 先关掉旧的 `my-web.exe` 窗口，或用 `--pypacker-run-py tools\freeport.py` 查看/清理端口占用 |
+
+### 18.5 限制
+
+- 仅 PyInstaller 引擎支持 `--pypacker-run-py`；Nuitka 引擎不支持
+- 工具脚本必须在打包时被带进 `_internal`（项目目录里的 `.py` 一般都会随项目复制；如果是运行时临时生成在别处的脚本，请用绝对路径并把依赖装好）
+- 工具自身启动的外部程序（PowerShell 脚本、浏览器、共享盘等）仍需目标机具备对应组件
+- 不推荐把每个工具分别打成独立 exe：每个都会重复携带整套依赖，且各自的数据目录容易指错；优先使用本节的 `--pypacker-run-py` 方式
+
