@@ -951,7 +951,7 @@ cd /d D:\Apps\my-web\_internal
 
 ## 20. 独立安装程序 Setup.exe（目标机无需 Python）
 
-v1.8.0 起，PyPacker 可以把安装向导和卸载器也用本机的 Python+PyInstaller 冻成单个 exe，适合**只分发文本代码、目标机没有 Python** 的场景：整个过程不需要 Inno Setup/NSIS 等外部安装工具，交付的仍是纯文本源码；`Setup.exe` 在打包机上生成。
+v1.8.0 起，PyPacker 可以把安装向导和卸载器也用本机的 Python+PyInstaller 冻成单个 exe，适合**只分发文本代码、目标机没有 Python** 的场景：整个过程不需要 Inno Setup/NSIS 等外部安装工具，分发的仍是纯文本源码；`Setup.exe` 在打包机上生成。
 
 ### 20.1 生成方式
 
