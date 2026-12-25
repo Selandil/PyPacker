@@ -19,6 +19,16 @@ INSTALLER_MARKER = ".pypacker_installer"
 INSTALLER_MANIFEST = ".pypacker_install.json"
 
 
+def _long_path(path) -> str:
+    r"""Windows 下给超长路径加 \\?\ 前缀，避免 MAX_PATH(260) 报 WinError 3。"""
+    s = os.path.abspath(str(path))
+    if os.name != "nt" or s.startswith("\\\\?\\"):
+        return s
+    if s.startswith("\\\\"):
+        return "\\\\?\\UNC\\" + s[2:]
+    return "\\\\?\\" + s
+
+
 def _match_path(path: str, patterns: list[str]) -> bool:
     """路径匹配保留目录/文件：支持相对路径、目录前缀、fnmatch 通配（* ? []）。"""
     low = path.replace("\\", "/").strip("/").lower()
@@ -73,8 +83,11 @@ def _copy_tree_filtered(src: Path, dst: Path, root_rel: str = "", keep_dirs: lis
             if _match_path(rel_posix, keep_dirs):
                 continue
             tp = dst / rel
-            tp.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copy2(str(sp), str(tp))
+            try:
+                os.makedirs(_long_path(tp.parent), exist_ok=True)
+                shutil.copy2(_long_path(sp), _long_path(tp))
+            except OSError as exc:
+                raise RuntimeError("复制安装包文件失败：%s（%s）" % (rel_posix, exc))
 
 
 def _clean_rel_patterns(items: list[str], label: str, allow_glob: bool) -> list[str]:
@@ -535,23 +548,34 @@ def _preserve_rel(rel):
 
 def _same_bytes(a, b):
     try:
-        if a.stat().st_size != b.stat().st_size:
+        if os.path.getsize(_long(a)) != os.path.getsize(_long(b)):
             return False
-        return a.read_bytes() == b.read_bytes()
+        with open(_long(a), "rb") as fa, open(_long(b), "rb") as fb:
+            return fa.read() == fb.read()
     except OSError:
         return False
+
+
+def _long(path):
+    s = os.path.abspath(str(path))
+    if os.name != "nt" or s.startswith("\\\\?\\"):
+        return s
+    if s.startswith("\\\\"):
+        return "\\\\?\\UNC\\" + s[2:]
+    return "\\\\?\\" + s
 
 
 def _copy_file(src, dst):
     last = None
     for i in range(6):
         try:
-            shutil.copy2(str(src), str(dst))
+            os.makedirs(_long(os.path.dirname(str(dst))), exist_ok=True)
+            shutil.copy2(_long(src), _long(dst))
             return
         except PermissionError as exc:
             last = exc
             try:
-                os.chmod(dst, 0o666)
+                os.chmod(_long(dst), 0o666)
             except OSError:
                 pass
             if i < 5:
@@ -661,7 +685,7 @@ def install(args):
         if dst.exists() and dst.is_dir():
             _say("错误：目标路径是目录，无法覆盖：%s" % dst)
             return 1
-        dst.parent.mkdir(parents=True, exist_ok=True)
+        os.makedirs(_long(dst.parent), exist_ok=True)
         try:
             _copy_file(src, dst)
         except OSError as exc:

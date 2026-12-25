@@ -90,3 +90,9 @@ python src\packer_cli.py build samples\dynamic_pkg --mode onedir --ui console --
 - 同目录已有其他应用清单（app 名不同）时安装被拒绝；`--force-dir` 可覆盖
 - 安装目录放未知 `backup.db` 并建指向外部目录的 junction：`--purge-data` 保留未知文件与外目标文件、移除联接并保留卸载脚本；再 `--purge-data --force-purge` 清空目录且外部目标完好
 - 只读文件导致默认卸载失败时保留卸载脚本/清单，去除只读后可重试成功
+
+## 11. 长路径与外置数据识别（v1.7.4）
+
+- `data/` 含 `backups`/`attachments` 且顶层有 json 时，`detect_redirect_dirs` 识别为外置数据目录
+- 含 154 字符相对路径附件的 `_internal` 复制到 361 字符目标路径成功（Windows `\?\` 长路径）
+- 安装包 payload 复制与 `install.py` 安装复制支持长路径，失败提示包含具体相对路径

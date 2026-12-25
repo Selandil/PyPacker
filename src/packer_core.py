@@ -524,7 +524,8 @@ def project_uses_torch(project_dir: str) -> bool:
 
 
 def detect_redirect_dirs(project_dir: str | Path) -> list[str]:
-    """保守识别运行期数据目录：需有强特征（secret.key/master.json/wal/journal，或 db 且带 backup/uploads 子目录），避免把样例库误判。"""
+    """保守识别运行期数据目录：强特征（secret.key/master.json/wal/journal，db 且带 backup/uploads，
+    或 data/instance 同时带 backups/attachments 运行期子目录与顶层 json），避免把样例库误判。"""
     root = Path(project_dir)
     found: list[str] = []
     try:
@@ -536,8 +537,10 @@ def detect_redirect_dirs(project_dir: str | Path) -> list[str]:
         has_db = False
         try:
             child_dirs = {c.name.lower() for c in d.iterdir() if c.is_dir()}
+            child_files = {c.name.lower() for c in d.iterdir() if c.is_file()}
         except OSError:
             child_dirs = set()
+            child_files = set()
         try:
             for p in d.rglob("*"):
                 if not p.is_file():
@@ -551,7 +554,10 @@ def detect_redirect_dirs(project_dir: str | Path) -> list[str]:
                     has_db = True
         except OSError:
             pass
-        if not hit and has_db and (child_dirs & {"backup", "uploads"}):
+        if not hit and has_db and (child_dirs & {"backup", "backups", "uploads", "attachments"}):
+            hit = True
+        if not hit and (child_dirs & {"backups", "attachments"}) and any(
+                f.endswith(".json") for f in child_files):
             hit = True
         if hit:
             found.append(d.name)
