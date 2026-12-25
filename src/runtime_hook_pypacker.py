@@ -415,8 +415,15 @@ def _prefer_bundled_sources():
 
 
 def _acquire_single_instance():
-    """外置数据目录的服务类程序（Web/数据库）：同一 exe 目录只允许一个实例，避免并发写库/端口竞争。"""
+    """外置数据目录的服务类程序（Web/数据库）：同一 exe 目录只允许一个实例，避免并发写库/端口竞争。
+
+    窗口程序（GUI）不在这里拦截：桌面程序关闭主窗口后常驻托盘，再次双击图标需要由程序自身单实例逻辑
+    （如 QLocalServer/自定义 IPC）唤醒已有窗口；若在入口前弹窗退出，用户将无法恢复已隐藏的窗口。
+    确需在窗口程序上强制互斥时，可设置环境变量 PYPACKER_SERVICE_MUTEX=1。
+    """
     if os.name != "nt" or not _REDIRECT_DIRS or not getattr(sys, "frozen", False):
+        return
+    if _IS_WINDOWED and os.environ.get("PYPACKER_SERVICE_MUTEX") != "1":
         return
     try:
         import ctypes

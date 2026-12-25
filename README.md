@@ -7,7 +7,7 @@
 - 打包器本体**只用标准库**，源码零依赖直接跑
 - 打包后的 exe 不依赖目标机器的 Python
 
-当前版本 **v1.7.4**：支持 PyInstaller / Nuitka 双打包引擎，提供 Tkinter GUI 与命令行；内置全量依赖收集、动态导入补全、录制依赖、打包后自检、运行时崩溃日志、数据目录外置与 Web 服务单实例保护；支持用打包后的 exe 内置 Python 直接运行包内 `.py` 工具；支持生成纯 Python 一键安装包（不改业务代码，升级保留数据与配置），并可自定义安装默认目录、额外保留目录与额外保留文件/通配；v1.7.2 修复安装/卸载安全与边界问题（卸载归属校验、--purge-data 联接清理与未知文件 --force-purge、安装目录保护与 --force-dir、参数前置校验等）；v1.7.3 复查收尾（卸载失败保留清单可重试、其他应用目录保护、purge 未知文件/联接剪枝、`_internal/*` 拒绝、GUI 窄屏修复）；v1.7.4 支持长路径（>260 字符）安装包/复制（`\\?\` 前缀）并扩展外置数据目录识别（backups/attachments + 顶层 json）。
+当前版本 **v1.7.5**：支持 PyInstaller / Nuitka 双打包引擎，提供 Tkinter GUI 与命令行；内置全量依赖收集、动态导入补全、录制依赖、打包后自检、运行时崩溃日志、数据目录外置与 Web 服务单实例保护；支持用打包后的 exe 内置 Python 直接运行包内 `.py` 工具；支持生成纯 Python 一键安装包（不改业务代码，升级保留数据与配置），并可自定义安装默认目录、额外保留目录与额外保留文件/通配；v1.7.2 修复安装/卸载安全与边界问题（卸载归属校验、--purge-data 联接清理与未知文件 --force-purge、安装目录保护与 --force-dir、参数前置校验等）；v1.7.3 复查收尾（卸载失败保留清单可重试、其他应用目录保护、purge 未知文件/联接剪枝、`_internal/*` 拒绝、GUI 窄屏修复）；v1.7.4 支持长路径（>260 字符）安装包/复制（`\\?\` 前缀）并扩展外置数据目录识别（backups/attachments + 顶层 json）；v1.7.5 窗口程序（GUI）不再被自动单实例服务互斥弹窗拦截，关闭到托盘后再次双击图标可由应用自身唤醒已有窗口（控制台服务仍互斥，`PYPACKER_SERVICE_MUTEX=1` 可强制）。
 
 历史要点：
 - v1.5.3：高级选项可选「字符串动态扫描（仅带点/任意词/关闭）」与「自动裁剪未用可选子模块」
@@ -445,7 +445,7 @@ python src\packer_cli.py build D:\项目 --extra-collect mediapipe --hook-dir D:
 4. **改配置不用重打**：`src/` 布局兼容让部署机可直接编辑 `_internal\src\config.py`（端口 `PORT`、共享目录 `SHARE_ROOT`、`SITE_URL` 等），重启 exe 生效
 5. 单文件模式对自动识别的外置数据目录只警告并忽略（原目录随包携带），显式 `--redirect-dir data` 才报错；如项目没 `data/` 目录但依赖源码 `tools/*.py` 之类的旧 `run.bat`：**打包后只运行 exe，不要运行被释放/复制的旧 run.bat**
 
-`src/` 布局兼容原理：包内存在 `src/<模块>.py` 时，顶层模块优先从包内源码文件加载（`_prefer_bundled_sources`），使 `Path(__file__).resolve().parent.parent` 仍指向包根，Flask 的模板/静态、`schema.sql`、`config.__file__` mtime 都正常。它只接管**顶层 `.py` 模块**，且会跳过标准库/内置模块名与包根已有同名模块；`src/` 下带 `__init__.py` 的包内模块仍由冻结模块加载。环境变量 `PYPACKER_NO_SRC_PREFERENCE=1` 可关闭。运行时还会把 `src/` 下的非代码资源（如 `src/web`）映射到包根 `_MEIPASS/<同名>`，兼容按 `_MEIPASS/web` 找页面的项目；使用外置数据目录的服务程序自动启用单实例互斥。
+`src/` 布局兼容原理：包内存在 `src/<模块>.py` 时，顶层模块优先从包内源码文件加载（`_prefer_bundled_sources`），使 `Path(__file__).resolve().parent.parent` 仍指向包根，Flask 的模板/静态、`schema.sql`、`config.__file__` mtime 都正常。它只接管**顶层 `.py` 模块**，且会跳过标准库/内置模块名与包根已有同名模块；`src/` 下带 `__init__.py` 的包内模块仍由冻结模块加载。环境变量 `PYPACKER_NO_SRC_PREFERENCE=1` 可关闭。运行时还会把 `src/` 下的非代码资源（如 `src/web`）映射到包根 `_MEIPASS/<同名>`，兼容按 `_MEIPASS/web` 找页面的项目；使用外置数据目录的控制台服务程序自动启用单实例互斥（窗口程序默认不抢占，交给应用自身单实例逻辑唤醒，详见 FAQ Q13.7）。
 
 ---
 
@@ -536,7 +536,9 @@ v1.5.2 起已处理：普通字符串（如 `md.version("torch")`）不当依赖
 程序按 `_MEIPASS/web` 找资源，而 src 布局原先把文件放在 `_MEIPASS/src/web`。v1.6.2 起运行时会把 `_MEIPASS/src/` 下的非代码资源（web、templates、static 等）映射到 `_MEIPASS/<同名>`（目录用联接/复制兜底），不用改项目代码。
 
 **Q13.7：Web 服务第一次能打开，网页端报错/后续闪退？**
-常见原因是同一目录重复启动了多个服务实例：端口检查与绑定之间有空档，两个实例同时初始化 SQLite WAL 会报 `database is locked`/`unable to open database file`，后台通知线程也可能报 OperationalError。v1.6.2 起使用外置数据目录的服务程序在启动最早期会获取按 exe 目录命名的单实例互斥体：已有实例时弹出/打印「服务已在运行」并退出，不再抢端口和写库。请删掉旧 `dist_packer` 产物用新版重打。
+常见原因是同一目录重复启动了多个服务实例：端口检查与绑定之间有空档，两个实例同时初始化 SQLite WAL 会报 `database is locked`/`unable to open database file`，后台通知线程也可能报 OperationalError。v1.6.2 起使用外置数据目录的服务程序在启动最早期会获取按 exe 目录命名的单实例互斥体：已有实例时弹出/打印「服务已在运行」并退出，不再抢端口和写库。
+
+**v1.7.5 起**：控制台服务程序（`--ui console`）仍保持上述互斥保护；**窗口程序（`--ui windowed`）不再在入口前抢占互斥体**——这类程序常关闭主窗口后常驻托盘，再次双击图标需要由应用自身的单实例逻辑（如 QLocalServer/自定义 IPC）唤醒已有窗口；若被 PyPacker 入口前弹窗拦截，窗口就永远无法恢复。确实需要窗口程序也强制互斥时，可启动前设置环境变量 `PYPACKER_SERVICE_MUTEX=1`（详见第 13 节）。
 
 **Q14：打包目录/项目路径含中文可以吗？**
 可以；构建时自动用英文临时目录（优先 `PYPACKER_WORK` 或输出同盘 `<盘>:\PyPackerWork`，再回退 `%LOCALAPPDATA%\PyPacker\work` / `%TEMP%\PyPackerWork`），避开中文路径构建问题。
@@ -552,6 +554,7 @@ v1.5.2 起已处理：普通字符串（如 `md.version("torch")`）不当依赖
 | `PYPACKER_NO_SRC_PREFERENCE=1` | 关闭 `src/` 布局源码优先加载 |
 | `PYPACKER_CRASH_DIR` | 覆盖目标 exe 崩溃日志目录 |
 | `PYPACKER_NO_POPUP=1` | 窗口程序崩溃时不弹提示框（仍写日志） |
+| `PYPACKER_SERVICE_MUTEX=1` | 窗口程序也强制启用外置数据目录的服务单实例互斥（默认不启用；窗口托盘程序需由应用自身唤醒已有窗口） |
 
 打包器状态目录：`%LOCALAPPDATA%\PyPacker\`（`recorded/` 录制记录、`crashlogs/` 崩溃日志、`data/` release 回退数据、`userdata/` nocopy 配置；`%APPDATA%\PyPacker\userdata\<名称>` 用于 nocopy 配置）。
 

@@ -94,5 +94,12 @@ python src\packer_cli.py build samples\dynamic_pkg --mode onedir --ui console --
 ## 11. 长路径与外置数据识别（v1.7.4）
 
 - `data/` 含 `backups`/`attachments` 且顶层有 json 时，`detect_redirect_dirs` 识别为外置数据目录
-- 含 154 字符相对路径附件的 `_internal` 复制到 361 字符目标路径成功（Windows `\?\` 长路径）
+- 含 154 字符相对路径附件的 `_internal` 复制到 361 字符目标路径成功（Windows `\\?\` 长路径）
 - 安装包 payload 复制与 `install.py` 安装复制支持长路径，失败提示包含具体相对路径
+
+## 12. 窗口程序单实例互斥例外（v1.7.5）
+
+1. v1.7.5 打包带外置 `data/` 的窗口程序（目录版 + `--ui windowed`）且应用自身有单实例唤醒逻辑：关闭主窗口到托盘后再次启动，第二进程快速退出码 0、无标题 `PyPacker` 弹窗、原主窗口恢复
+2. 控制台 Web 服务（`--ui console` + 外置数据目录）重复启动仍被单实例互斥拦截
+3. 启动窗口程序前设 `PYPACKER_SERVICE_MUTEX=1` → 重复启动重新被互斥拦截
+4. README 第 13 节环境变量表与 FAQ Q13.7 已说明该行为与开关
