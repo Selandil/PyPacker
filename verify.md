@@ -119,3 +119,9 @@ python src\packer_cli.py build samples\dynamic_pkg --mode onedir --ui console --
 3. 默认安装创建开始菜单/桌面快捷方式与 HKCU 卸载项；`卸载.bat -Silent` 默认保留数据并清理；`uninstall.ps1 -Silent -PurgeData`（或 bat）后安装目录删除
 4. 无参数运行 install.ps1/安装.bat 出现系统「浏览文件夹」窗口
 5. GUI「安装选项…」勾选 PowerShell 选目录安装脚本后 `_collect_config().installer_script == True`
+
+## 15. PowerShell 安装脚本选目录/卸载保留修复（v1.9.1）
+
+1. 文件夹对话框选父目录（如 `D:\` 或 `D:\Apps`）→ 自动安装到 `<所选>\<名称>`；选择已有同应用安装目录 → 直接升级
+2. 非静默卸载弹窗默认按钮为「是：保留数据」，仅明确选「否」或传 `-PurgeData` 才删除数据
+3. 安装后创建 `data\keep1.txt`，`uninstall.ps1 -Silent` 默认保留 data 与保留文件

@@ -121,13 +121,15 @@ def make_script_installer(*, app_name: str, app_version: str, author: str, onefi
             f"""{name} {app_version} — PowerShell 选目录安装包（纯文本，目标机无需 Python）
 ============================================================
 
-1. 双击「安装.bat」：会弹出 Windows 文件夹选择框，选择安装目录后自动复制程序文件。
+1. 双击「安装.bat」：弹出 Windows 文件夹选择框，选择安装位置（父文件夹）；
+   程序会自动安装到所选文件夹下的「{name}」子文件夹（例如选 D:\\ 会装到 D:\\{name}；
+   选到 D:\\Apps 会装到 D:\\Apps\\{name}；如果所选目录本身就是已有安装目录则直接升级）。
    默认安装目录：{default_dir or ('%LOCALAPPDATA%\\Programs\\' + name)}
-   也可以命令行指定：安装.bat -Dir "D:\\Apps\\{name}" [-NoShortcut] [-NoLaunch] [-BackupData]
-2. 升级：再次运行新版「安装.bat」并选择同一目录即可；已有 data 数据目录与现场配置保留，
+   也可以命令行指定精确安装目录：安装.bat -Dir "D:\\Apps\\{name}" [-NoShortcut] [-NoLaunch] [-BackupData]
+2. 升级：再次运行新版「安装.bat」并选择同一安装位置即可；已有 data 数据目录与现场配置保留，
    新默认配置另存为 *.new；勾选/参数 -BackupData 可在升级前备份数据目录。
 3. 卸载：Windows「设置 → 应用」或安装目录下的「卸载.bat」；默认保留 data 与现场配置，
-   可勾选/参数 -PurgeData 同时删除数据（未知文件需 -ForcePurge）。
+   卸载弹窗默认按钮为「是：保留数据」，只有明确选择删除或加 -PurgeData 才会删除数据。
 4. 保留目录：{'、'.join(keep_dirs_all)}
    额外保留文件：{'、'.join(user_keep_files) if user_keep_files else '（无，使用内置规则）'}
 
@@ -231,15 +233,21 @@ function Get-ExistingInstallDir {
 function Select-InstallDir {
     Add-Type -AssemblyName System.Windows.Forms | Out-Null
     $dlg = New-Object System.Windows.Forms.FolderBrowserDialog
-    $dlg.Description = "选择 " + $APP_NAME + " 的安装目录"
+    $dlg.Description = "选择安装位置（将在其中创建 " + $APP_NAME + " 文件夹）"
     $dlg.ShowNewFolderButton = $true
     $init = Get-ExistingInstallDir
     if (-not $init) { $init = Get-DefaultDir }
-    if ($init -and (Test-Path -LiteralPath $init)) { $dlg.SelectedPath = $init }
-    else {
+    # 对话框选的是父目录；默认定位到安装目录的上一级
+    $base = $init
+    if ($init) {
         $parent = Split-Path -Parent $init
-        while ($parent -and -not (Test-Path -LiteralPath $parent)) { $parent = Split-Path -Parent $parent }
-        if ($parent) { $dlg.SelectedPath = $parent } else { $dlg.SelectedPath = [Environment]::GetFolderPath("MyDocuments") }
+        if ($parent -and (Test-Path -LiteralPath $parent)) { $base = $parent }
+    }
+    if ($base -and (Test-Path -LiteralPath $base)) { $dlg.SelectedPath = $base }
+    else {
+        $p = $base
+        while ($p -and -not (Test-Path -LiteralPath $p)) { $p = Split-Path -Parent $p }
+        if ($p) { $dlg.SelectedPath = $p } else { $dlg.SelectedPath = [Environment]::GetFolderPath("MyDocuments") }
     }
     $res = $dlg.ShowDialog()
     if ($res -eq [System.Windows.Forms.DialogResult]::OK) { return $dlg.SelectedPath }
@@ -304,12 +312,32 @@ try {
         throw "安装包不完整，缺少 payload\$APP_EXE"
     }
     $targetText = $Dir
+    $fromDialog = $false
     if (-not $targetText) {
         $picked = Select-InstallDir
         if (-not $picked) { Write-Host "已取消安装"; exit 0 }
         $targetText = $picked
+        $fromDialog = $true
     }
     $installDir = [System.IO.Path]::GetFullPath($targetText.Trim().Trim('"'))
+    if ($fromDialog) {
+        # 对话框选的是父目录：如果该目录本身是已有同应用安装目录，或名字已经是 APP_NAME，则直接用；否则安装到其下 APP_NAME 子目录
+        $trimmed = $installDir.TrimEnd("\")
+        $leaf = ""
+        if ($trimmed -notmatch '^[A-Za-z]:$') { $leaf = Split-Path -Leaf $trimmed }
+        $sameHere = $false
+        $mfHere = Join-Path $installDir $MANIFEST_NAME
+        if (Test-Path -LiteralPath $mfHere -PathType Leaf) {
+            try {
+                $jm = Get-Content -LiteralPath $mfHere -Raw -Encoding UTF8 | ConvertFrom-Json
+                if ($jm.app -eq $APP_NAME) { $sameHere = $true }
+            } catch { }
+        }
+        if ((-not $sameHere) -and ($leaf -ine $APP_NAME)) {
+            if ($trimmed -match '^[A-Za-z]:$') { $installDir = $trimmed + "\" + $APP_NAME }
+            else { $installDir = Join-Path $trimmed $APP_NAME }
+        }
+    }
     $scriptFull = [System.IO.Path]::GetFullPath($scriptDir).TrimEnd("\")
     $installTrim = $installDir.TrimEnd("\")
     if ($installTrim -ieq $scriptFull -or $scriptFull.StartsWith($installTrim + "\")) {
@@ -549,14 +577,15 @@ try {
         exit 1
     }
     $purge = [bool]$PurgeData
-    if (-not $Silent) {
+    if ((-not $Silent) -and (-not $PurgeData)) {
         Add-Type -AssemblyName System.Windows.Forms | Out-Null
-        $msg = "确定要卸载 " + $APP_NAME + " 吗？`n`n是：同时删除数据目录与现场配置（不可恢复）`n否：保留数据目录与现场配置，只删程序`n取消：退出卸载"
+        $msg = "确定要卸载 " + $APP_NAME + " 吗？`n`n是否保留 data 数据目录与现场配置？`n是：保留数据与配置（推荐，默认按钮）`n否：同时删除数据目录与配置（不可恢复）`n取消：退出卸载"
         $r = [System.Windows.Forms.MessageBox]::Show($msg, "卸载 " + $APP_NAME,
             [System.Windows.Forms.MessageBoxButtons]::YesNoCancel,
-            [System.Windows.Forms.MessageBoxIcon]::Question)
+            [System.Windows.Forms.MessageBoxIcon]::Question,
+            [System.Windows.Forms.MessageBoxDefaultButton]::Button1)
         if ($r -eq [System.Windows.Forms.DialogResult]::Cancel) { exit 0 }
-        if ($r -eq [System.Windows.Forms.DialogResult]::Yes) { $purge = $true }
+        if ($r -eq [System.Windows.Forms.DialogResult]::No) { $purge = $true }
     }
     $baseName = [System.IO.Path]::GetFileNameWithoutExtension($APP_EXE)
     if (@(Get-Process -Name $baseName -ErrorAction SilentlyContinue).Count -gt 0) {
@@ -573,7 +602,7 @@ try {
     if ($manifest.files) { $files += @($manifest.files) }
     foreach ($rel in $files) {
         $relStr = ([string]$rel).Replace("\", "/")
-        if (($selfNames -contains $relStr) -or (Test-KeptFile $relStr)) { continue }
+        if (($selfNames -contains $relStr) -or (Test-KeptFile $relStr) -or (Test-MatchPath $relStr $KEEP_DIRS)) { continue }
         $p = Join-Path $installDir ($relStr -replace "/", "\")
         if (-not (Test-Inside $p $installDir)) { continue }
         if (Remove-Any $p) { $removed++ } elseif (Test-Path -LiteralPath $p) { $failed++ }
