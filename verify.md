@@ -129,3 +129,7 @@ python src\packer_cli.py build samples\dynamic_pkg --mode onedir --ui console --
 ## 16. 卸载失败保留卸载脚本（v1.9.2）
 
 - 程序运行中执行 `卸载.bat -Silent` 返回 1，`卸载.bat`/`uninstall.ps1` 保留；关闭程序后重试成功返回 0 并自删；保留 data 时不再返回 145
+
+## 17. 保留数据卸载清理空目录（v1.9.3）
+
+- 默认卸载（保留数据）后仅剩 data 与保留配置/文件及必要父目录，`_internal` 空子目录不残留，返回码 0

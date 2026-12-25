@@ -549,6 +549,20 @@ function Remove-Any([string]$path) {
     } catch { return $false }
 }
 
+function Remove-EmptyDirs([string]$root) {
+    try {
+        $dirs = @(Get-ChildItem -LiteralPath $root -Recurse -Directory -Force -ErrorAction SilentlyContinue | Sort-Object { $_.FullName.Length } -Descending)
+        foreach ($d in $dirs) {
+            if (Test-Link $d.FullName) { continue }
+            try {
+                if (@(Get-ChildItem -LiteralPath $d.FullName -Force -ErrorAction SilentlyContinue).Count -eq 0) {
+                    [System.IO.Directory]::Delete($d.FullName)
+                }
+            } catch { }
+        }
+    } catch { }
+}
+
 function Show-Msg([string]$text, [string]$title = $APP_NAME, [string]$icon = "Information") {
     Add-Type -AssemblyName System.Windows.Forms | Out-Null
     $ic = [System.Windows.Forms.MessageBoxIcon]::Information
@@ -708,6 +722,8 @@ try {
             if ($nm -eq "卸载.bat" -and $FromBat) { continue }
             Remove-Any (Join-Path $installDir $nm) | Out-Null
         }
+        # 默认卸载保留 data/配置，但清理程序目录留下的空子文件夹
+        Remove-EmptyDirs $installDir
     }
     Write-Host ("卸载完成：删除 " + $removed + " 个文件")
     if (-not $Silent) { Show-Msg ("卸载完成：删除 " + $removed + " 个文件") "卸载完成" }
