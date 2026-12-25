@@ -7,7 +7,7 @@
 - 打包器本体**只用标准库**，源码零依赖直接跑
 - 打包后的 exe 不依赖目标机器的 Python
 
-当前版本 **v1.9.3**：修复 PowerShell 安装脚本选择保留数据卸载后遗留空 `_internal` 子目录的问题（默认卸载清理空目录，只保留 data 与保留配置）；v1.9.2：修复 PowerShell 卸载脚本在「程序正在运行/卸载失败」退出后仍自删 `卸载.bat` 的问题（仅卸载成功返回 0 才自删）；v1.9.1：修复 PowerShell 选目录安装脚本：选父文件夹自动安装到其下 `<名称>` 子文件夹（选 `D:\` → `D:\<名称>`，已有安装目录仍直接升级）；卸载弹窗默认改为「是：保留数据」，默认卸载不再删除 `data` 保留目录；v1.9.0 新增**PowerShell 选目录安装脚本**（GUI 安装选项勾选 / CLI `--installer-script`）：纯文本 `安装.bat + install.ps1 + 卸载.bat + uninstall.ps1 + payload\`，双击弹出 Windows 文件夹选择框选安装目录，目标机无需 Python、无额外 Setup.exe 壳（低误报，推荐首选）；v1.8.0 新增**独立图形安装程序**新增**独立图形安装程序**（GUI「安装选项…」勾选 / CLI `--installer-exe`）：PyPacker 在本机直接用所选 Python+PyInstaller 把 Tkinter 安装向导与卸载器冻成单个 `<名称>-Setup.exe`（内嵌 payload 与 Uninstall.exe），目标机**无需 Python**，支持选安装目录/快捷方式/备份/进度/完成页与静默安装；v1.7.5 支持 PyInstaller / Nuitka 双打包引擎，提供 Tkinter GUI 与命令行；内置全量依赖收集、动态导入补全、录制依赖、打包后自检、运行时崩溃日志、数据目录外置与 Web 服务单实例保护；支持用打包后的 exe 内置 Python 直接运行包内 `.py` 工具；支持生成纯 Python 一键安装包（不改业务代码，升级保留数据与配置），并可自定义安装默认目录、额外保留目录与额外保留文件/通配；v1.7.2 修复安装/卸载安全与边界问题（卸载归属校验、--purge-data 联接清理与未知文件 --force-purge、安装目录保护与 --force-dir、参数前置校验等）；v1.7.3 复查收尾（卸载失败保留清单可重试、其他应用目录保护、purge 未知文件/联接剪枝、`_internal/*` 拒绝、GUI 窄屏修复）；v1.7.4 支持长路径（>260 字符）安装包/复制（`\\?\` 前缀）并扩展外置数据目录识别（backups/attachments + 顶层 json）；v1.7.5 窗口程序（GUI）不再被自动单实例服务互斥弹窗拦截，关闭到托盘后再次双击图标可由应用自身唤醒已有窗口（控制台服务仍互斥，`PYPACKER_SERVICE_MUTEX=1` 可强制）。
+当前版本 **v1.9.3**：修复 PowerShell 安装脚本选择保留数据卸载后遗留空 `_internal` 子目录的问题（默认卸载清理空目录，只保留 data 与保留配置）；v1.9.2：修复 PowerShell 卸载脚本在「程序正在运行/卸载失败」退出后仍自删 `卸载.bat` 的问题（仅卸载成功返回 0 才自删）；v1.9.1：修复 PowerShell 选目录安装脚本：选父文件夹自动安装到其下 `<名称>` 子文件夹（选 `D:\` → `D:\<名称>`，已有安装目录仍直接升级）；卸载弹窗默认改为「是：保留数据」，默认卸载不再删除 `data` 保留目录；v1.9.0 新增**PowerShell 选目录安装脚本**（GUI 安装选项勾选 / CLI `--installer-script`）：纯文本 `安装.bat + install.ps1 + 卸载.bat + uninstall.ps1 + payload\`，双击弹出 Windows 文件夹选择框选安装目录，目标机无需 Python、无额外 Setup.exe 壳（低误报，推荐首选）；v1.8.0 新增**独立图形安装程序**（GUI「安装选项…」勾选 / CLI `--installer-exe`）：PyPacker 在本机直接用所选 Python+PyInstaller 把 Tkinter 安装向导与卸载器冻成单个 `<名称>-Setup.exe`（内嵌 payload 与 Uninstall.exe），目标机**无需 Python**，支持选安装目录/快捷方式/备份/进度/完成页与静默安装；v1.7.5 支持 PyInstaller / Nuitka 双打包引擎，提供 Tkinter GUI 与命令行；内置全量依赖收集、动态导入补全、录制依赖、打包后自检、运行时崩溃日志、数据目录外置与 Web 服务单实例保护；支持用打包后的 exe 内置 Python 直接运行包内 `.py` 工具；支持生成纯 Python 一键安装包（不改业务代码，升级保留数据与配置），并可自定义安装默认目录、额外保留目录与额外保留文件/通配；v1.7.2 修复安装/卸载安全与边界问题（卸载归属校验、--purge-data 联接清理与未知文件 --force-purge、安装目录保护与 --force-dir、参数前置校验等）；v1.7.3 复查收尾（卸载失败保留清单可重试、其他应用目录保护、purge 未知文件/联接剪枝、`_internal/*` 拒绝、GUI 窄屏修复）；v1.7.4 支持长路径（>260 字符）安装包/复制（`\\?\` 前缀）并扩展外置数据目录识别（backups/attachments + 顶层 json）；v1.7.5 窗口程序（GUI）不再被自动单实例服务互斥弹窗拦截，关闭到托盘后再次双击图标可由应用自身唤醒已有窗口（控制台服务仍互斥，`PYPACKER_SERVICE_MUTEX=1` 可强制）。
 
 历史要点：
 - v1.5.3：高级选项可选「字符串动态扫描（仅带点/任意词/关闭）」与「自动裁剪未用可选子模块」
@@ -905,7 +905,8 @@ python src\packer_cli.py build D:\你的项目 --mode onedir --ui console --name
 ```
 
 - 匹配规则：保留目录按目录前缀匹配（不区分大小写；`config` 匹配 `config/...`，`config/cache` 只匹配该子目录）；保留文件按相对路径/通配匹配
-- 校验：保留目录/文件会做路径归一化（`./foo` → `foo`），不能是 `.`、绝对路径、含 `..`，不能是/匹配整个 `_internal`；默认安装目录必须是绝对路径（支持 `%LOCALAPPDATA%` 等环境变量，引号会去掉），留空按用户；不合法时在打包开始前直接失败并明确提示
+- 校验：保留目录/文件会做路径归一化（`./foo` → `foo`），不能是 `.`、绝对路径、含 `..`，不能是/匹配整个 `_internal`；默认安装目录必须是绝对路径（纯 Python 安装包与 Setup.exe 支持 `%LOCALAPPDATA%` 等环境变量与 `~`，引号会去掉；PowerShell 脚本模式请填绝对路径），留空按用户；`--installer` 时在打包开始前校验，`--installer-exe`/`--installer-script` 独立使用时在生成阶段校验，不合法会失败并提示
+- 不要安装到磁盘根目录（如 `D:\`）或系统目录（`Windows`/`Program Files`）：磁盘根目录在卸载递归清理时风险很大；PowerShell 脚本的文件夹对话框会自动在所选位置下创建 `<名称>` 子目录，建议选 `D:\Apps` 这类父目录
 - 安装目录保护：不能是安装包目录本身/子目录/上级目录；目标目录非空且不是已有安装（无清单）时会拒绝安装，确认无误可加 `--force-dir`；安装到已有安装则按升级保留数据/配置
 - 自动/内置保护仍生效：即使不填，`data`、`instance`、外置数据目录默认保留；`_internal\src\config.py` 以及 exe 旁 `config.*` / `*.db` / `*.sqlite` / `*.key` 等默认保留
 - 保留目录只影响安装/升级/卸载时的文件处理，不会改变程序代码；需要读写这些目录的业务逻辑照旧
@@ -1046,9 +1047,9 @@ v1.9.0 起新增的轻量安装方式：**只需要让用户在文件夹窗口�
 3. 选定后复制 `payload` 到目标目录：
    - 已有 `data\` 等保留目录不覆盖；已有 `_internal\src\config.py`、exe 旁配置/数据库/密钥等保留，新默认另存 `.new`
    - 写入 `.pypacker_install.json`
-   - 创建开始菜单/桌面快捷方式（`安装选项`里可关）和 HKCU 卸载项（UninstallString 调用 PowerShell 卸载脚本）
-   - 完成后可自动启动程序
-3. 升级：再次运行新版 `安装.bat` 选择同一目录即可，自动按升级保留数据/配置；勾选/参数 `-BackupData` 可备份数据目录
+   - 创建开始菜单/桌面快捷方式（默认创建，可用 `-NoShortcut` 关闭）和 HKCU 卸载项（UninstallString 调用 PowerShell 卸载脚本）
+   - 完成后可自动启动程序（可用 `-NoLaunch` 关闭）
+4. 升级：再次运行新版 `安装.bat` 选择同一安装位置即可，自动按升级保留数据/配置；参数 `-BackupData` 可在升级前备份数据目录
 
 支持命令行参数（便于测试/静默部署）：
 
@@ -1083,4 +1084,9 @@ powershell -NoProfile -STA -ExecutionPolicy Bypass -File uninstall.ps1 -Silent -
 - 不需要管理员权限；默认安装到可写目录；`.bat` 会 `chcp 65001`，`.ps1` 带 UTF-8 BOM 以兼容 PowerShell 5.1 中文
 - 与第 19/20 节可组合生成（同一输出目录下分别生成 `-installer\`、`-Setup.exe`、`-安装\`）
 - 推荐无 Python 目标机优先用本节方式；需要单个 Setup.exe 安装向导时再用第 20 节
+- 默认目录建议填绝对路径（PowerShell 脚本模式暂不展开 `%LOCALAPPDATA%`/`~`）
+- PowerShell 5.1 的 `Get-ChildItem -Recurse` 与 `Compress-Archive` 不支持超过 260 字符的长路径；项目数据含深层附件路径时，安装/备份可能失败（安装失败会报错退出，备份失败会打印警告但不影响安装），需要长路径支持请用第 19 节纯 Python 安装包或第 20 节 Setup.exe
+- `-BackupData` 使用 `Compress-Archive`，数据目录超过 2GB 或含极深路径时可能失败，建议重要数据手动备份
+- 用 `-Dir` 指定精确安装目录时不要填磁盘根目录（`D:\`）或系统目录；卸载会按清单/保留规则清理安装目录内文件
+- 升级时保留的大文件（如 `.db` 数据库）若与新默认不同，会整文件比较并另存 `*.new`，请预留磁盘空间
 
