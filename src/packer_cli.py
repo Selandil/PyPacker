@@ -58,6 +58,7 @@ def cmd_build(args) -> int:
         auto_trim=args.auto_trim,
         scan_strings=args.scan_strings,
         engine=args.engine,
+        make_installer=args.installer,
     )
     result = core.build(cfg, on_log=lambda line: print(line, flush=True))
     print("")
@@ -161,6 +162,10 @@ def build_parser() -> argparse.ArgumentParser:
     b.add_argument(
         "--engine", choices=("pyinstaller", "nuitka"), default="pyinstaller",
         help="打包引擎：pyinstaller(默认) / nuitka(本机小工具，需要 C 编译器，自动下载/使用 MinGW64 或 MSVC)",
+    )
+    b.add_argument(
+        "--installer", action="store_true",
+        help="同时生成纯 Python 一键安装包目录 <输出>/<名称>-installer/（安装.bat + install.py + uninstall.py + payload）",
     )
     b.add_argument("--exclude-module", default="", help="排除模块，逗号分隔")
     b.add_argument("--no-auto-install", action="store_true", help="所选环境没有 PyInstaller 时不自动安装")

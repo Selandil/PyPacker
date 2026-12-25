@@ -58,6 +58,7 @@ class PackerApp(tk.Tk):
         self.var_hidden = tk.StringVar()
         self.var_excludes = tk.StringVar()
         self.var_zip = tk.BooleanVar(value=False)
+        self.var_make_installer = tk.BooleanVar(value=False)
         self.var_data_mode = tk.StringVar(value="不处理")
         self.var_config_files = tk.StringVar()
         self.var_torch_compat = tk.BooleanVar(value=False)
@@ -137,6 +138,7 @@ class PackerApp(tk.Tk):
         ttk.Radiobutton(f_mode, text="单文件 exe", variable=self.var_mode, value="onefile").pack(side="left")
         ttk.Radiobutton(f_mode, text="目录版（启动更快、更不易误报）", variable=self.var_mode, value="onedir").pack(side="left", padx=(12, 0))
         ttk.Checkbutton(f_mode, text="目录版同时打 zip", variable=self.var_zip).pack(side="left", padx=(12, 0))
+        ttk.Checkbutton(f_mode, text="同时生成安装程序", variable=self.var_make_installer).pack(side="left", padx=(12, 0))
         ttk.Radiobutton(f_mode, text="控制台程序", variable=self.var_windowed, value=False).pack(side="left", padx=(12, 0))
         ttk.Radiobutton(f_mode, text="窗口程序（无控制台）", variable=self.var_windowed, value=True).pack(side="left", padx=(12, 0))
 
@@ -433,6 +435,7 @@ class PackerApp(tk.Tk):
             allow_pip_install=bool(self.var_auto_install.get()),
             use_recorded=True,
             zip_onedir=bool(self.var_zip.get()),
+            make_installer=bool(self.var_make_installer.get()),
             data_mode=data_mode,
             config_files=split(self.var_config_files.get()),
             torch_compat=bool(self.var_torch_compat.get()),

@@ -7,7 +7,7 @@
 - 打包器本体**只用标准库**，源码零依赖直接跑
 - 打包后的 exe 不依赖目标机器的 Python
 
-当前版本 **v1.6.3**：支持 PyInstaller / Nuitka 双打包引擎，提供 Tkinter GUI 与命令行；内置全量依赖收集、动态导入补全、录制依赖、打包后自检、运行时崩溃日志、数据目录外置与 Web 服务单实例保护；支持用打包后的 exe 内置 Python 直接运行包内 `.py` 工具。
+当前版本 **v1.7.0**：支持 PyInstaller / Nuitka 双打包引擎，提供 Tkinter GUI 与命令行；内置全量依赖收集、动态导入补全、录制依赖、打包后自检、运行时崩溃日志、数据目录外置与 Web 服务单实例保护；支持用打包后的 exe 内置 Python 直接运行包内 `.py` 工具；支持生成纯 Python 一键安装包（不改业务代码，升级保留数据与配置）。
 
 历史要点：
 - v1.5.3：高级选项可选「字符串动态扫描（仅带点/任意词/关闭）」与「自动裁剪未用可选子模块」
@@ -40,6 +40,7 @@
 16. [限制与已知问题](#16-限制与已知问题)
 17. [Nuitka 打包引擎（本机小工具）](#17-nuitka-打包引擎本机小工具)
 18. [网站附带 .py 工具使用教程](#18-网站附带-py-工具使用教程)
+19. [一键安装程序（纯 Python 版）](#19-一键安装程序纯-python-版)
 
 ---
 
@@ -127,7 +128,7 @@ cd D:\deploy\my-web-app\_internal
 | 入口文件 | 程序启动的 `.py`（相对项目目录）。可手动改；点「自动识别」重新猜。自动规则：优先 `main.py/app.py/serve.py` 等常见名，其次唯一带 `if __name__ == "__main__"` 的文件 |
 | 输出名称 | 生成的 exe 名（不含 .exe）。修改后输出目录不自动变 |
 | Python 解释器 | 默认自动选：项目 `.venv/venv` → 环境变量 `PYPACKER_PYTHON` → 系统常见路径的 3.12。可下拉/「刷新」/「浏览…」手选；**切换项目目录时保留当前已选的有效解释器，不重置**。旁边显示版本 |
-| 产物形态 | **单文件 exe**：一个 exe，首次启动解压到临时目录（大项目启动慢、可能误报）；**目录版**：exe + `_internal` 文件夹，启动快、便于排查，推荐分发/服务类程序用；「目录版同时打 zip」额外打压缩包 |
+| 产物形态 | **单文件 exe**：一个 exe，首次启动解压到临时目录（大项目启动慢、可能误报）；**目录版**：exe + `_internal` 文件夹，启动快、便于排查，推荐分发/服务类程序用；「目录版同时打 zip」额外打压缩包；勾选「同时生成安装程序」额外生成 `<输出>/<名称>-installer/` 纯 Python 一键安装包（详见第 19 节） |
 | 控制台/窗口 | **控制台程序**：有黑窗口（能看到 print/日志/横幅）；**窗口程序（无控制台）**：GUI 程序、无黑窗，适合双击给最终用户 |
 | 图标 (.ico) | 仅支持 `.ico` 文件（不引入图片库） |
 | 输出目录 | 默认 `<项目>\dist_packer`；目录版会在其下生成 `<输出名称>\` 文件夹 |
@@ -306,6 +307,7 @@ python src\packer_cli.py clear-record <项目目录>   清除录制记录
 | `--collect-all-gui` | GUI 框架也全量收集（默认按内置 hook 精简） |
 | `--scan-strings off\|dotted\|any` | 字符串动态扫描：`dotted` 仅带点（默认）/ `any` 最大宽松 / `off` 严格 |
 | `--engine pyinstaller\|nuitka` | 打包引擎：`pyinstaller`（默认）/ `nuitka`（本机小工具，需要 C 编译器；Nuitka 会自动使用/下载 MinGW64） |
+| `--installer` | 打包成功后同时生成纯 Python 一键安装包目录 `<输出>/<名称>-installer/`（安装.bat + install.py + uninstall.py + payload；不改业务代码，保留 data 与现场配置） |
 | `--auto-trim` / `--no-auto-trim` | 自动排除未使用的 onnxruntime 可选子模块，默认开 |
 | `--hidden-import a,b` | 附加 hidden-import |
 | `--exclude-module a,b` | 排除模块 |
@@ -564,6 +566,7 @@ PyPacker/
 │   ├── packer_core.py        核心：扫描/收集/调 PyInstaller 或 Nuitka/自检/录制（仅标准库）
 │   ├── packer_cli.py         命令行（build / record / env / clear-record）
 │   ├── packer_gui.py         Tkinter 图形界面
+│   ├── packer_installer.py   纯 Python 一键安装包生成（install.py/uninstall.py 模板、payload 收集）
 │   └── runtime_hook_pypacker.py  注入目标 exe 的运行时钩子模板
 ├── samples/
 │   ├── hello_cli/            控制台最小样例
@@ -601,6 +604,8 @@ PyPacker/
 | 字符串动态扫描严格程度/宽松模式语义 | src/packer_core.py | `BuildConfig.scan_strings`、`loose`、`effective_collect_gui`/`effective_auto_trim` |
 | Nuitka 引擎参数/入口前导代码注入 | src/packer_core.py | `_build_nuitka()`、`_nuitka_preamble()`、`_inject_python_preamble()`、`_prepare_nuitka_data()`、`_copy_nuitka_output()` |
 | 打包引擎默认值/选项 | src/packer_gui.py、src/packer_cli.py、src/packer_core.py | `var_engine`、`--engine`、`BuildConfig.engine` |
+| 安装程序生成/安装脚本模板 | src/packer_installer.py、src/packer_core.py | `make_installer()`、`INSTALL_PY_TEMPLATE`、`UNINSTALL_PY_TEMPLATE`、`BuildConfig.make_installer` |
+| GUI 安装程序勾选/CLI 参数 | src/packer_gui.py、src/packer_cli.py | `var_make_installer`、`--installer` |
 | warn 补全的过滤规则/上限 | src/packer_core.py | `WEAK_WARN_FLAGS`、`PY2_NAME_RE`、`import_check_many()`、`candidates[:limit]` |
 | 自检超时自动放宽公式 | src/packer_core.py | `build()` 里 `eff_timeout = max(...)` |
 | 无害警告归类表 | src/packer_core.py | `_summarize_pyi_warnings()` |
@@ -788,4 +793,113 @@ python adduser.py --list
 - 工具脚本必须在打包时被带进 `_internal`（项目目录里的 `.py` 一般都会随项目复制；如果是运行时临时生成在别处的脚本，请用绝对路径并把依赖装好）
 - 工具自身启动的外部程序（PowerShell 脚本、浏览器、共享盘等）仍需目标机具备对应组件
 - 不推荐把每个工具分别打成独立 exe：每个都会重复携带整套依赖，且各自的数据目录容易指错；优先使用本节的 `--pypacker-run-py` 方式
+
+## 19. 一键安装程序（纯 Python 版）
+
+v1.7.0 起，PyPacker 可以在正常打包成功后**额外生成一个纯 Python 的一键安装包目录**：不用改业务代码、不需要 Inno Setup 等第三方工具；安装器只负责复制程序文件、建快捷方式、注册卸载项，并保证升级不覆盖数据与现场配置。
+
+### 19.1 如何生成
+
+- GUI：在「产物形态」一行勾选 **同时生成安装程序**，正常点「开始打包」
+- CLI：加 `--installer`
+  ```bat
+  :: Web 服务：目录版 + 控制台
+  python src\packer_cli.py build D:\你的网站 --entry src\serve.py --mode onedir --ui console --name my-web --installer
+
+  :: 单文件小工具也可以
+  python src\packer_cli.py build D:\你的工具 --name my-tool --installer
+  ```
+- 打包日志/报告会多出一行：`安装程序：<输出目录>\<名称>-installer\`
+- PyInstaller（单文件/目录版）与 Nuitka（单文件/目录版）产物都支持；自检失败的构建不会生成安装程序（日志会写「自检未通过，跳过安装程序生成」）。
+- 安装包生成失败会让本次构建失败并给出原因（不会留下半成品安装目录）。
+
+### 19.2 安装包目录结构
+
+生成在打包输出目录下：`<输出目录>\<名称>-installer\`
+
+```
+<名称>-installer\
+├── 安装.bat              双击一键安装（调用 install.py）
+├── install.py            安装/覆盖升级脚本（仅标准库）
+├── uninstall.py          卸载脚本（仅标准库）
+├── uninstall.bat         手动卸载入口
+├── 使用说明.txt          给使用者看的简要说明
+├── .pypacker_installer   安装包标记（用于判断可安全重生成）
+└── payload\              程序本体（从本次干净构建产物复制，不含运行期 data）
+```
+
+- **payload 不包含运行期数据**：
+  - PyInstaller 目录版只收 `exe + _internal`，且跳过 `_internal\data` 等目录联接/符号链接（外置数据目录不会被打进安装包）；
+  - 单文件版只收 exe；
+  - Nuitka 目录版取干净构建目录并跳过日志/缓存/链接与外部数据目录。
+
+### 19.3 使用安装程序（安装 / 升级 / 卸载）
+
+把整个 `<名称>-installer\` 文件夹复制到目标电脑，双击 **`安装.bat`** 即可：
+
+```bat
+:: 默认安装到 %LOCALAPPDATA%\Programs\<名称>（普通用户可写，不需要管理员）
+安装.bat
+
+:: 服务器/自定义目录（建议可写目录，如 D:\Apps\my-web）
+安装.bat --dir D:\Apps\my-web
+
+:: 升级前备份已有数据目录（在安装目录旁生成 <名称>-data-backup-<时间>.zip）
+安装.bat --dir D:\Apps\my-web --backup-data
+
+:: 其他可选参数
+安装.bat --no-shortcut --no-launch --no-kill
+```
+
+安装器做的事：
+
+1. 升级时检测到旧程序在运行会尝试关闭（`--no-kill` 可禁止）；
+2. 复制 payload 到安装目录；已存在的 `data\` 等运行数据目录不会覆盖；
+3. 保护现场配置：已有 `_internal\src\config.py`（或 exe 旁 `config.*`、`*.db`、`*.key` 等配置/数据文件）不覆盖；若新默认值不同，另存为 `xxx.new` 供对比合并；
+4. 创建开始菜单快捷方式、桌面快捷方式、卸载快捷方式；
+5. 在 `HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\<AppId>` 注册卸载项（Windows「设置 → 应用」可见）；
+6. 写 `.pypacker_install.json` 安装清单；默认安装完成后启动程序（`--no-launch` 可关闭）。
+
+卸载：
+
+- 在 Windows「设置 → 应用」中卸载，或运行安装目录下的 `uninstall.bat` / `python uninstall.py`；
+- **默认保留 `data\`（以及现场配置）**，只删除程序文件、快捷方式、注册表项；
+- 加 `--purge-data` 会连同数据目录、现场配置一起删除（谨慎使用）。
+
+### 19.4 数据与配置保护规则
+
+| 场景 | 行为 |
+|---|---|
+| 外置数据目录（如 `data\`） | 不打进 payload；安装/升级不触碰已有 `data\`；卸载默认保留，`--purge-data` 才删 |
+| 现场改过 `_internal\src\config.py` | 升级时保留原文件，新版本默认配置另存为 `config.py.new` |
+| exe 旁 `config.ini`、`*.json`、`*.db`、`secret.key` 等 | 规则同上：已有文件保留，新的默认值另存 `*.new` |
+| 升级前想留一份数据快照 | `安装.bat --backup-data`（备份到安装目录父目录的 `<名称>-data-backup-<时间>.zip`） |
+| 卸载默认 | 删除程序文件/快捷方式/卸载项，保留 `data\` 与现场配置；`.new` 备份文件一并清理 |
+| 卸载加 `--purge-data` | 连同 `data\`、现场配置和安装目录残留一起删除 |
+
+> 说明：`payload` 来自本次干净构建，安装/升级只覆盖程序文件；即使误操作，也可先用 `--backup-data` 留备份。
+
+### 19.5 Web 服务示例（含附带 .py 工具）
+
+```bat
+:: 1. 打 Web 服务 + 安装包
+python src\packer_cli.py build D:\你的网站 --entry src\serve.py --mode onedir --ui console --name my-web --installer
+
+:: 2. 把 <输出>\my-web-installer 复制到服务器，双击安装（或指定可写目录）
+安装.bat --dir D:\Apps\my-web
+
+:: 3. 需要迁移旧数据：关闭程序后把旧 data\ 复制到 D:\Apps\my-web\data\
+:: 4. 启动一次程序；之后附带 .py 工具按第 18 节方式运行：
+cd /d D:\Apps\my-web\_internal
+..\my-web.exe --pypacker-run-py tools\my_tool.py --help
+```
+
+### 19.6 注意与限制
+
+- 安装器（`install.py`/`uninstall.py`）需要目标机有 **Python 3.12**（`python` 命令可用）；被安装的程序本身仍是独立 exe，运行不依赖目标机 Python。
+- 默认按用户安装到 `%LOCALAPPDATA%\Programs\<名称>`；如果装到 `Program Files` 等只读目录，普通用户运行时写 `data\` 会失败，请装到可写目录或给数据目录授权。
+- 快捷方式依赖 Windows 自带 PowerShell；创建失败会提示但不影响程序文件安装。
+- 升级时若新版本给 `_internal\src\config.py` 增加了新配置项，需要手动对比 `config.py.new` 合并。
+- 安装包目录会额外占用一份程序体积（payload）；可直接把安装包文件夹压缩后传递。若以后需要单文件 `Setup.exe`，可再用 Inno Setup 或把 `install.py` 冻结为 exe（本功能不强制）。
+- Nuitka 引擎也支持生成安装包，但 Nuitka 本身不支持外置数据目录/数据文件处理，Web 类项目请用 PyInstaller。
 

@@ -109,12 +109,14 @@ class BuildConfig:
     auto_trim: bool = True
     scan_strings: str = "dotted"
     engine: str = "pyinstaller"       # pyinstaller / nuitka
+    make_installer: bool = False      # 同时生成纯 Python 一键安装包目录
 
 
 @dataclass
 class BuildResult:
     ok: bool = False
     engine: str = "pyinstaller"
+    installer_dir: str = ""
     exe_path: str = ""
     output_dir: str = ""
     log_path: str = ""
@@ -1023,7 +1025,7 @@ def _ensure_pyinstaller(py: str, cfg: BuildConfig, logger: BuildLogger, cancel_e
                 cancel_event=cancel_event, extra_env=_py_env_extra(py))
     ver = _pyinstaller_version(py)
     if not ver:
-        raise BuildError("安装 PyInstaller 后仍无法导入，请检查 pip 镜像配置")
+        raise BuildError("安装 PyInstaller 后仍无法导入，请检查内网 pip 镜像配置")
     logger.log("PyInstaller 版本：%s" % ver)
     return ver
 
@@ -2338,6 +2340,43 @@ def build(cfg: BuildConfig, on_log=None, cancel_event=None) -> BuildResult:
         else:
             result.ok = True
 
+        # 可选：生成纯 Python 一键安装包（不改业务代码；只装程序，保留 data/与配置）
+        if cfg.make_installer:
+            if result.ok:
+                _check_cancel()
+                logger.log("生成安装程序（Python 版）…")
+                try:
+                    from packer_installer import InstallerCancelled, make_installer
+                    try:
+                        inst_dir = make_installer(
+                            app_name=name,
+                            app_version=cfg.version.strip() or "1.0.0",
+                            author=cfg.author.strip(),
+                            onefile=cfg.onefile,
+                            engine=engine,
+                            out_dir=out_dir,
+                            exe_path=exe_path,
+                            work=work,
+                            redirect_dirs=redirect_dirs,
+                            windowed=cfg.windowed,
+                            logger=logger,
+                            cancel_event=cancel_event,
+                        )
+                    except InstallerCancelled:
+                        shutil.rmtree(str(out_dir / (name + "-installer.tmp")), ignore_errors=True)
+                        raise BuildCancelled("已取消打包")
+                    result.installer_dir = str(inst_dir)
+                    logger.log("安装程序已生成：%s" % inst_dir)
+                except BuildCancelled:
+                    raise
+                except Exception as exc:  # noqa: BLE001
+                    shutil.rmtree(str(out_dir / (name + "-installer.tmp")), ignore_errors=True)
+                    result.ok = False
+                    result.error = "打包成功但生成安装程序失败：%s" % exc
+                    logger.log("生成安装程序失败：%s" % exc)
+            else:
+                logger.log("自检未通过，跳过安装程序生成")
+
         # 完成：结论与报告一并写入构建日志
         result.duration = time.time() - started
         log_path = out_dir / (name + ".build.log")
@@ -2411,6 +2450,8 @@ def format_report(result: BuildResult) -> str:
         lines.append("打包失败：" + (result.error or "未知原因"))
     if result.exe_path:
         lines.append("产物：%s" % result.exe_path)
+    if result.installer_dir:
+        lines.append("安装程序：%s" % result.installer_dir)
     if result.size_bytes:
         mb = result.size_bytes / 1024 / 1024
         lines.append("体积：%.1f MB" % mb)
