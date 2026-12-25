@@ -125,3 +125,7 @@ python src\packer_cli.py build samples\dynamic_pkg --mode onedir --ui console --
 1. 文件夹对话框选父目录（如 `D:\` 或 `D:\Apps`）→ 自动安装到 `<所选>\<名称>`；选择已有同应用安装目录 → 直接升级
 2. 非静默卸载弹窗默认按钮为「是：保留数据」，仅明确选「否」或传 `-PurgeData` 才删除数据
 3. 安装后创建 `data\keep1.txt`，`uninstall.ps1 -Silent` 默认保留 data 与保留文件
+
+## 16. 卸载失败保留卸载脚本（v1.9.2）
+
+- 程序运行中执行 `卸载.bat -Silent` 返回 1，`卸载.bat`/`uninstall.ps1` 保留；关闭程序后重试成功返回 0 并自删；保留 data 时不再返回 145

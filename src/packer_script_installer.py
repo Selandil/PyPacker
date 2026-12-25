@@ -43,9 +43,9 @@ powershell -NoProfile -STA -ExecutionPolicy Bypass -File "%~dp0uninstall.ps1" -F
 set "RC=%ERRORLEVEL%"
 echo.
 if not defined PYPACKER_NO_PAUSE pause
+if not "%RC%"=="0" exit /b %RC%
 cd /d "%TEMP%"
-(goto) 2>nul & del "%~f0" & rmdir "%~dp0" 2>nul
-exit /b %RC%
+(goto) 2>nul & del "%~f0" & rmdir "%~dp0" 2>nul & cd /d "%TEMP%"
 """
 
 
