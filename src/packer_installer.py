@@ -1,6 +1,7 @@
 # PyPacker 安装程序生成：把打包产物封装成“安装.bat + install.py + uninstall.py + payload”的纯 Python 一键安装包。仅标准库。
 from __future__ import annotations
 
+import fnmatch
 import json
 import os
 import re
@@ -17,8 +18,29 @@ INSTALLER_MARKER = ".pypacker_installer"
 INSTALLER_MANIFEST = ".pypacker_install.json"
 
 
-def _copy_tree_filtered(src: Path, dst: Path, skip_top: set[str], logger=None, cancel_event=None) -> None:
-    """复制目录树，跳过联接/符号链接、指定顶层目录与日志/缓存文件。"""
+def _match_path(path: str, patterns: list[str]) -> bool:
+    """路径匹配保留目录/文件：支持相对路径、目录前缀、fnmatch 通配（* ? []）。"""
+    low = path.replace("\\", "/").strip("/").lower()
+    for raw in patterns or []:
+        pat = str(raw).replace("\\", "/").strip().strip("/").lower()
+        if not pat:
+            continue
+        if low == pat or low.startswith(pat + "/"):
+            return True
+        try:
+            if fnmatch.fnmatchcase(low, pat):
+                return True
+            if fnmatch.fnmatchcase(low, pat.rstrip("/") + "/*"):
+                return True
+        except Exception:
+            continue
+    return False
+
+
+def _copy_tree_filtered(src: Path, dst: Path, root_rel: str = "", keep_dirs: list[str] | None = None,
+                        logger=None, cancel_event=None) -> None:
+    """复制目录树，跳过联接/符号链接、保留目录与日志/缓存文件。"""
+    keep_dirs = list(keep_dirs or [])
     for cur, dirs, files in os.walk(str(src)):
         if cancel_event is not None and cancel_event.is_set():
             raise InstallerCancelled()
@@ -34,7 +56,9 @@ def _copy_tree_filtered(src: Path, dst: Path, skip_top: set[str], logger=None, c
                     continue
             except OSError:
                 continue
-            if len(rel_cur.parts) == 0 and d.lower() in skip_top:
+            rel_posix = "/".join([x for x in (root_rel.replace("\\", "/").strip("/"),
+                                              rel_cur.as_posix(), d) if x and x != "."])
+            if _match_path(rel_posix, keep_dirs):
                 continue
             kept_dirs.append(d)
         dirs[:] = kept_dirs
@@ -43,14 +67,35 @@ def _copy_tree_filtered(src: Path, dst: Path, skip_top: set[str], logger=None, c
                 continue
             sp = cur_p / f
             rel = sp.relative_to(src)
+            rel_posix = "/".join([x for x in (root_rel.replace("\\", "/").strip("/"),
+                                              rel.as_posix()) if x and x != "."])
+            if _match_path(rel_posix, keep_dirs):
+                continue
             tp = dst / rel
             tp.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(str(sp), str(tp))
 
 
+def _clean_rel_patterns(items: list[str], label: str, allow_glob: bool) -> list[str]:
+    out: list[str] = []
+    for raw in items or []:
+        s = str(raw).replace("\\", "/").strip().strip("/")
+        if not s:
+            continue
+        if os.path.isabs(s) or re.match(r"^[A-Za-z]:", s) or any(part == ".." for part in s.split("/")):
+            raise RuntimeError("%s 只能是安装目录内的相对路径，不能是绝对路径或包含 ..：%s" % (label, raw))
+        if s.lower() == "_internal":
+            raise RuntimeError("%s 不能是整个 _internal 目录（会导致程序文件无法升级）：%s" % (label, raw))
+        if not allow_glob and any(ch in s for ch in "*?["):
+            raise RuntimeError("%s 不支持通配符，请填具体目录名：%s" % (label, raw))
+        if s not in out:
+            out.append(s)
+    return out
+
+
 def _render_install_py(app_name: str, app_version: str, exe_name: str, publisher: str,
-                       app_id: str, windowed: bool, payload_preserve_dirs: list[str],
-                       purge_dirs: list[str]) -> str:
+                       app_id: str, windowed: bool, keep_dirs: list[str],
+                       extra_keep_files: list[str], default_install_dir: str) -> str:
     src = INSTALL_PY_TEMPLATE
     mapping = {
         "__APP_NAME__": repr(app_name),
@@ -59,8 +104,9 @@ def _render_install_py(app_name: str, app_version: str, exe_name: str, publisher
         "__APP_PUBLISHER__": repr(publisher),
         "__APP_ID__": repr(app_id),
         "__APP_WINDOWED__": repr(bool(windowed)),
-        "__PAYLOAD_PRESERVE_DIRS__": repr(list(payload_preserve_dirs)),
-        "__PURGE_DIRS__": repr(list(purge_dirs)),
+        "__KEEP_DIRS__": repr(list(keep_dirs)),
+        "__EXTRA_KEEP_FILES__": repr(list(extra_keep_files)),
+        "__DEFAULT_INSTALL_DIR__": repr(default_install_dir or ""),
     }
     for k, v in mapping.items():
         src = src.replace(k, v)
@@ -68,14 +114,15 @@ def _render_install_py(app_name: str, app_version: str, exe_name: str, publisher
 
 
 def _render_uninstall_py(app_name: str, app_version: str, exe_name: str, app_id: str,
-                         purge_dirs: list[str]) -> str:
+                         keep_dirs: list[str], extra_keep_files: list[str]) -> str:
     src = UNINSTALL_PY_TEMPLATE
     mapping = {
         "__APP_NAME__": repr(app_name),
         "__APP_VERSION__": repr(app_version),
         "__APP_EXE__": repr(exe_name),
         "__APP_ID__": repr(app_id),
-        "__PURGE_DIRS__": repr(list(purge_dirs)),
+        "__KEEP_DIRS__": repr(list(keep_dirs)),
+        "__EXTRA_KEEP_FILES__": repr(list(extra_keep_files)),
     }
     for k, v in mapping.items():
         src = src.replace(k, v)
@@ -118,7 +165,11 @@ exit /b %RC%
 """
 
 
-def _usage_text(app_name: str, app_version: str, exe_name: str) -> str:
+def _usage_text(app_name: str, app_version: str, exe_name: str, keep_dirs: list[str],
+                extra_keep_files: list[str], default_install_dir: str) -> str:
+    default_line = default_install_dir or ("%LOCALAPPDATA%\\Programs\\" + app_name)
+    dirs_line = "、".join(keep_dirs) if keep_dirs else "（无）"
+    files_line = "、".join(extra_keep_files) if extra_keep_files else "（无，使用内置规则）"
     return f"""{app_name} {app_version} — Python 版一键安装包
 ============================================================
 
@@ -126,27 +177,32 @@ def _usage_text(app_name: str, app_version: str, exe_name: str) -> str:
   1. 双击本目录的「安装.bat」即可一键安装（或运行：
        python install.py
        python install.py --dir "D:\\Apps\\{app_name}"）
-  2. 默认安装目录：%LOCALAPPDATA%\\Programs\\{app_name}（普通用户可写，无需管理员）
+  2. 默认安装目录：{default_line}（普通用户可写目录无需管理员）
   3. 升级：把新版本安装包解压后再次运行「安装.bat」即可；安装包只替换程序文件，
-     不会覆盖安装目录下的数据目录（如 data\\）和现场改过的配置文件
-     （已有 config.py / config.ini / *.db 等会保留，新默认值另存为 *.new）
+     不会覆盖安装目录下的保留目录（{dirs_line}）与已有配置/数据文件
+     （新默认值另存为 *.new）
   4. 可选参数：
        --dir <目录>      指定安装目录
-       --backup-data     升级前把已有数据目录打包备份到安装目录旁
+       --backup-data     升级前把保留目录打包备份到安装目录旁
        --no-shortcut     不创建开始菜单/桌面快捷方式
        --no-launch       安装完成后不自动启动程序
        --no-kill         升级时不自动关闭正在运行的程序
 
 二、卸载
   在 Windows「设置 → 应用」中卸载，或运行安装目录下的 uninstall.bat。
-  默认保留数据目录；加 --purge-data 可连带删除数据：
+  默认保留上面的保留目录与现场配置；加 --purge-data 可连带删除数据：
        python uninstall.py --purge-data
 
-三、说明
+三、保护规则
+  - 保留目录（不覆盖、卸载默认保留）：{dirs_line}
+  - 额外保留文件/通配（已有则保留，新默认另存 .new）：{files_line}
+  - 内置规则：_internal\\src\\config.py 以及 exe 旁 config.* / *.db / *.key 等
   - 安装包结构：安装.bat / install.py / uninstall.py / payload\\{exe_name}
+
+四、说明
   - 需要目标机器有 Python 3.12（python 命令可用）；程序本身不依赖目标机 Python 运行；
     安装器只是复制文件、创建快捷方式、注册卸载项
-  - 数据目录（如 data\\）默认不会被安装包覆盖；升级前仍建议自行备份
+  - 升级前仍建议自行备份重要数据
 """
 
 
@@ -166,7 +222,9 @@ def _find_clean_nuitka_dist(work: Path | None, exe_name: str, out_dir: Path, nam
 
 def make_installer(*, app_name: str, app_version: str, author: str, onefile: bool, engine: str,
                    out_dir: Path, exe_path: Path, work: Path | None, redirect_dirs: list[str],
-                   windowed: bool, logger=None, cancel_event=None) -> Path:
+                   windowed: bool, keep_dirs: list[str] | None = None,
+                   keep_files: list[str] | None = None, default_install_dir: str = "",
+                   logger=None, cancel_event=None) -> Path:
     """生成 <out_dir>/<name>-installer/ 目录形式的纯 Python 安装包，返回目录路径。"""
     out_dir = Path(out_dir)
     exe_path = Path(exe_path)
@@ -181,8 +239,11 @@ def make_installer(*, app_name: str, app_version: str, author: str, onefile: boo
     for d in redirect_dirs or []:
         s = str(d).replace("\\", "/").strip("/")
         if s and ".." not in s.split("/") and s not in redirect_clean:
-            redirect_clean.append(s.split("/")[0])
-    purge_dirs = sorted(set(redirect_clean) | {"data", "instance"})
+            redirect_clean.append(s)
+    user_keep_dirs = _clean_rel_patterns(list(keep_dirs or []), "安装时额外保留目录", allow_glob=False)
+    user_keep_files = _clean_rel_patterns(list(keep_files or []), "安装时额外保留文件", allow_glob=True)
+    keep_dirs_all = sorted({x.lower(): x for x in (["data", "instance"] + redirect_clean + user_keep_dirs)}.values())
+    default_dir = (default_install_dir or "").strip()
 
     final_dir = out_dir / (name + "-installer")
     marker = final_dir / INSTALLER_MARKER
@@ -203,7 +264,8 @@ def make_installer(*, app_name: str, app_version: str, author: str, onefile: boo
         shutil.copy2(str(exe_path), str(payload / exe_name))
     elif engine == "nuitka":
         src_dist = _find_clean_nuitka_dist(work, exe_name, out_dir, name)
-        _copy_tree_filtered(src_dist, payload, skip_top=set(redirect_clean), cancel_event=cancel_event)
+        _copy_tree_filtered(src_dist, payload, root_rel="", keep_dirs=keep_dirs_all,
+                            cancel_event=cancel_event)
         if not (payload / exe_name).is_file():
             raise RuntimeError("Nuitka 安装包 payload 中缺少 %s" % exe_name)
     else:
@@ -215,27 +277,28 @@ def make_installer(*, app_name: str, app_version: str, author: str, onefile: boo
         shutil.copy2(str(exe_src), str(payload / exe_name))
         internal = base / "_internal"
         if internal.is_dir():
-            _copy_tree_filtered(internal, payload / "_internal",
-                                skip_top=set(redirect_clean), cancel_event=cancel_event)
+            _copy_tree_filtered(internal, payload / "_internal", root_rel="_internal",
+                                keep_dirs=keep_dirs_all, cancel_event=cancel_event)
 
     if cancel_event is not None and cancel_event.is_set():
         raise InstallerCancelled()
 
     (staging / "install.py").write_text(
         _render_install_py(name, app_version, exe_name, publisher, app_id, windowed,
-                           redirect_clean, purge_dirs),
+                           keep_dirs_all, user_keep_files, default_dir),
         encoding="utf-8", newline="\n",
     )
     (staging / "uninstall.py").write_text(
-        _render_uninstall_py(name, app_version, exe_name, app_id, purge_dirs),
+        _render_uninstall_py(name, app_version, exe_name, app_id, keep_dirs_all, user_keep_files),
         encoding="utf-8", newline="\n",
     )
     (staging / "安装.bat").write_text(_bat_install().replace("\r\n", "\n").replace("\n", "\r\n"),
                                       encoding="utf-8", newline="")
     (staging / "uninstall.bat").write_text(_bat_uninstall().replace("\r\n", "\n").replace("\n", "\r\n"),
                                            encoding="utf-8", newline="")
-    (staging / "使用说明.txt").write_text(_usage_text(name, app_version, exe_name),
-                                          encoding="utf-8", newline="\n")
+    (staging / "使用说明.txt").write_text(
+        _usage_text(name, app_version, exe_name, keep_dirs_all, user_keep_files, default_dir),
+        encoding="utf-8", newline="\n")
     marker_data = {
         "app_name": name, "app_version": app_version, "exe": exe_name,
         "created_at": time.strftime("%Y-%m-%d %H:%M:%S"),
@@ -259,6 +322,7 @@ INSTALL_PY_TEMPLATE = r'''# -*- coding: utf-8 -*-
 from __future__ import annotations
 
 import argparse
+import fnmatch
 import json
 import os
 import shutil
@@ -275,8 +339,9 @@ APP_EXE = __APP_EXE__
 APP_PUBLISHER = __APP_PUBLISHER__
 APP_ID = __APP_ID__
 APP_WINDOWED = __APP_WINDOWED__
-PAYLOAD_PRESERVE_DIRS = __PAYLOAD_PRESERVE_DIRS__
-PURGE_DIRS = __PURGE_DIRS__
+KEEP_DIRS = __KEEP_DIRS__
+EXTRA_KEEP_FILES = __EXTRA_KEEP_FILES__
+DEFAULT_INSTALL_DIR = __DEFAULT_INSTALL_DIR__
 MANIFEST_NAME = ".pypacker_install.json"
 CONFIG_EXTS = {".ini", ".cfg", ".conf", ".json", ".yaml", ".yml", ".toml", ".env",
                ".db", ".sqlite", ".sqlite3", ".key", ".pem"}
@@ -295,8 +360,28 @@ def _say(msg):
 
 
 def _default_dir():
+    if DEFAULT_INSTALL_DIR:
+        return Path(os.path.expandvars(os.path.expanduser(DEFAULT_INSTALL_DIR)))
     base = os.environ.get("LOCALAPPDATA") or os.path.expanduser("~")
     return Path(base) / "Programs" / APP_NAME
+
+
+def _match_path(path, patterns):
+    low = str(path).replace("\\", "/").strip("/").lower()
+    for raw in patterns or []:
+        pat = str(raw).replace("\\", "/").strip().strip("/").lower()
+        if not pat:
+            continue
+        if low == pat or low.startswith(pat + "/"):
+            return True
+        try:
+            if fnmatch.fnmatchcase(low, pat):
+                return True
+            if fnmatch.fnmatchcase(low, pat.rstrip("/") + "/*"):
+                return True
+        except Exception:
+            continue
+    return False
 
 
 def _is_link(p):
@@ -409,6 +494,8 @@ def _preserve_rel(rel):
     s = rel.as_posix()
     if s == "_internal/src/config.py":
         return True
+    if _match_path(s, EXTRA_KEEP_FILES):
+        return True
     if rel.parts and rel.parts[0].lower() == "_internal":
         return False
     return rel.suffix.lower() in CONFIG_EXTS
@@ -440,10 +527,7 @@ def _copy_file(src, dst):
 
 
 def _backup_data(install_dir):
-    dirs = []
-    for n in list(PAYLOAD_PRESERVE_DIRS) + list(PURGE_DIRS):
-        if n and n not in dirs:
-            dirs.append(n)
+    dirs = list(KEEP_DIRS)
     existing = [install_dir / n for n in dirs if (install_dir / n).is_dir()]
     if not existing:
         _say("没有可备份的数据目录")
@@ -492,7 +576,6 @@ def install(args):
     if manifest_path.exists():
         _say("检测到已有安装，按升级方式保留数据与配置")
 
-    preserve_low = {n.lower() for n in PAYLOAD_PRESERVE_DIRS}
     installed = []
     preserved = []
     preserved_new = []
@@ -500,7 +583,7 @@ def install(args):
         if not src.is_file():
             continue
         rel = src.relative_to(payload)
-        if rel.parts and rel.parts[0].lower() in preserve_low:
+        if _match_path(rel.as_posix(), KEEP_DIRS):
             continue
         dst = install_dir / rel
         if dst.exists() and _preserve_rel(rel):
@@ -573,7 +656,8 @@ def install(args):
 
 def main(argv=None):
     ap = argparse.ArgumentParser(description="%s 安装/升级程序" % APP_NAME)
-    ap.add_argument("--dir", default="", help="安装目录（默认 %%LOCALAPPDATA%%\\Programs\\%s）" % APP_NAME)
+    ap.add_argument("--dir", default="",
+                    help="安装目录（默认：%s）" % (DEFAULT_INSTALL_DIR or ("%%LOCALAPPDATA%%\\Programs\\" + APP_NAME)))
     ap.add_argument("--backup-data", action="store_true", help="升级前把已有数据目录打包备份")
     ap.add_argument("--no-shortcut", action="store_true", help="不创建开始菜单/桌面快捷方式")
     ap.add_argument("--no-launch", action="store_true", help="安装完成后不自动启动程序")
@@ -615,6 +699,7 @@ def _drop_script_dir():
 _drop_script_dir()
 
 import argparse
+import fnmatch
 import json
 import shutil
 import subprocess
@@ -625,7 +710,8 @@ APP_NAME = __APP_NAME__
 APP_VERSION = __APP_VERSION__
 APP_EXE = __APP_EXE__
 APP_ID = __APP_ID__
-PURGE_DIRS = __PURGE_DIRS__
+KEEP_DIRS = __KEEP_DIRS__
+EXTRA_KEEP_FILES = __EXTRA_KEEP_FILES__
 MANIFEST_NAME = ".pypacker_install.json"
 
 
@@ -696,6 +782,38 @@ def _inside(path: Path, root: Path) -> bool:
         return False
 
 
+def _match_path(path, patterns):
+    low = str(path).replace("\\", "/").strip("/").lower()
+    for raw in patterns or []:
+        pat = str(raw).replace("\\", "/").strip().strip("/").lower()
+        if not pat:
+            continue
+        if low == pat or low.startswith(pat + "/"):
+            return True
+        try:
+            if fnmatch.fnmatchcase(low, pat):
+                return True
+            if fnmatch.fnmatchcase(low, pat.rstrip("/") + "/*"):
+                return True
+        except Exception:
+            continue
+    return False
+
+
+def _is_kept_file(rel_posix: str) -> bool:
+    if rel_posix == "_internal/src/config.py":
+        return True
+    if _match_path(rel_posix, EXTRA_KEEP_FILES):
+        return True
+    low = rel_posix.lower()
+    if low.startswith("_internal/"):
+        return False
+    return Path(rel_posix).suffix.lower() in {
+        ".ini", ".cfg", ".conf", ".json", ".yaml", ".yml", ".toml", ".env",
+        ".db", ".sqlite", ".sqlite3", ".key", ".pem",
+    }
+
+
 def uninstall(args):
     _utf8()
     install_dir = Path(__file__).resolve().parent
@@ -718,6 +836,8 @@ def uninstall(args):
         if nm not in files:
             files.append(nm)
     for rel in files:
+        if _is_kept_file(str(rel).replace("\\", "/")):
+            continue
         p = install_dir / rel
         if not _inside(p, install_dir):
             continue
@@ -748,10 +868,16 @@ def uninstall(args):
         pass
 
     if args.purge_data:
-        for n in sorted(set(list(PURGE_DIRS) + ["data", "instance"])):
+        for n in sorted(set(list(KEEP_DIRS) + ["data", "instance"])):
             d = install_dir / n
-            if d.is_dir() and _inside(d, install_dir):
-                shutil.rmtree(str(d), ignore_errors=True)
+            if (d.is_dir() or d.is_symlink()) and _inside(d, install_dir):
+                if d.is_symlink() or getattr(os.path, "isjunction", lambda x: False)(str(d)):
+                    try:
+                        os.unlink(d)
+                    except OSError:
+                        pass
+                else:
+                    shutil.rmtree(str(d), ignore_errors=True)
                 _say("已删除数据目录：%s" % d)
         # --purge-data 一并清掉保留的现场配置与剩余文件
         for p in sorted([x for x in install_dir.rglob("*") if x.is_file() or x.is_symlink()],
@@ -763,7 +889,7 @@ def uninstall(args):
             except OSError:
                 pass
     else:
-        kept = [n for n in sorted(set(list(PURGE_DIRS) + ["data", "instance"]))
+        kept = [n for n in sorted(set(list(KEEP_DIRS) + ["data", "instance"]))
                 if (install_dir / n).is_dir()]
         if kept:
             _say("已保留数据目录：%s" % "、".join(kept))

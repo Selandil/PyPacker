@@ -59,6 +59,9 @@ class PackerApp(tk.Tk):
         self.var_excludes = tk.StringVar()
         self.var_zip = tk.BooleanVar(value=False)
         self.var_make_installer = tk.BooleanVar(value=False)
+        self.var_installer_default_dir = tk.StringVar()
+        self.var_installer_keep_dirs = tk.StringVar()
+        self.var_installer_keep_files = tk.StringVar()
         self.var_data_mode = tk.StringVar(value="不处理")
         self.var_config_files = tk.StringVar()
         self.var_torch_compat = tk.BooleanVar(value=False)
@@ -240,6 +243,21 @@ class PackerApp(tk.Tk):
             row=11, column=1, sticky="w", pady=3)
         ttk.Label(adv, text="Nuitka 仅用于本机小工具（不支持数据文件处理/外置目录/Web 服务）", foreground="#888").grid(
             row=11, column=2, sticky="w", padx=(6, 0))
+
+        ttk.Label(adv, text="安装默认目录").grid(row=12, column=0, sticky="e", padx=(0, 6), pady=3)
+        ttk.Entry(adv, textvariable=self.var_installer_default_dir).grid(row=12, column=1, sticky="ew", pady=3)
+        ttk.Label(adv, text="留空=%LOCALAPPDATA%\\Programs\\<名称>；可填 D:\\Apps\\<名称>", foreground="#888").grid(
+            row=12, column=2, sticky="w", padx=(6, 0))
+
+        ttk.Label(adv, text="安装保留目录").grid(row=13, column=0, sticky="e", padx=(0, 6), pady=3)
+        ttk.Entry(adv, textvariable=self.var_installer_keep_dirs).grid(row=13, column=1, sticky="ew", pady=3)
+        ttk.Label(adv, text="逗号分隔（自动含 data/instance/外置数据目录），如 uploads,logs", foreground="#888").grid(
+            row=13, column=2, sticky="w", padx=(6, 0))
+
+        ttk.Label(adv, text="安装保留文件").grid(row=14, column=0, sticky="e", padx=(0, 6), pady=3)
+        ttk.Entry(adv, textvariable=self.var_installer_keep_files).grid(row=14, column=1, sticky="ew", pady=3)
+        ttk.Label(adv, text="逗号分隔/支持通配，如 _internal\\src\\config.py,*.ini,data\\*.db", foreground="#888").grid(
+            row=14, column=2, sticky="w", padx=(6, 0))
 
         f_btn = ttk.Frame(root)
         f_btn.grid(row=3, column=0, sticky="ew", pady=(10, 4))
@@ -436,6 +454,9 @@ class PackerApp(tk.Tk):
             use_recorded=True,
             zip_onedir=bool(self.var_zip.get()),
             make_installer=bool(self.var_make_installer.get()),
+            installer_keep_dirs=split(self.var_installer_keep_dirs.get()),
+            installer_keep_files=split(self.var_installer_keep_files.get()),
+            installer_default_dir=self.var_installer_default_dir.get().strip(),
             data_mode=data_mode,
             config_files=split(self.var_config_files.get()),
             torch_compat=bool(self.var_torch_compat.get()),

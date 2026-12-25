@@ -59,6 +59,9 @@ def cmd_build(args) -> int:
         scan_strings=args.scan_strings,
         engine=args.engine,
         make_installer=args.installer,
+        installer_keep_dirs=_split_list(args.installer_keep_dirs or ""),
+        installer_keep_files=_split_list(args.installer_keep_files or ""),
+        installer_default_dir=args.installer_default_dir or "",
     )
     result = core.build(cfg, on_log=lambda line: print(line, flush=True))
     print("")
@@ -166,6 +169,18 @@ def build_parser() -> argparse.ArgumentParser:
     b.add_argument(
         "--installer", action="store_true",
         help="同时生成纯 Python 一键安装包目录 <输出>/<名称>-installer/（安装.bat + install.py + uninstall.py + payload）",
+    )
+    b.add_argument(
+        "--installer-keep-dirs", default="",
+        help="安装包额外保留目录，逗号分隔（相对于安装目录，如 uploads,logs,agent/config；自动包含 data/instance/外置数据目录）",
+    )
+    b.add_argument(
+        "--installer-keep-files", default="",
+        help="安装包额外保留文件/通配，逗号分隔（如 _internal/src/config.py,*.ini,data/*.db；留空用内置规则）",
+    )
+    b.add_argument(
+        "--installer-default-dir", default="",
+        help="安装程序默认安装目录（如 D:\\Apps\\my-web；留空=%%LOCALAPPDATA%%\\Programs\\<名称>）",
     )
     b.add_argument("--exclude-module", default="", help="排除模块，逗号分隔")
     b.add_argument("--no-auto-install", action="store_true", help="所选环境没有 PyInstaller 时不自动安装")

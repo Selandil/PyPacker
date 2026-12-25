@@ -110,6 +110,9 @@ class BuildConfig:
     scan_strings: str = "dotted"
     engine: str = "pyinstaller"       # pyinstaller / nuitka
     make_installer: bool = False      # 同时生成纯 Python 一键安装包目录
+    installer_keep_dirs: list[str] = field(default_factory=list)   # 安装/升级时额外保留的目录（相对安装目录）
+    installer_keep_files: list[str] = field(default_factory=list)  # 安装/升级时额外保留的文件/通配
+    installer_default_dir: str = ""   # 安装程序默认安装目录；空=按用户 %LOCALAPPDATA%\Programs\<名称>
 
 
 @dataclass
@@ -2359,6 +2362,9 @@ def build(cfg: BuildConfig, on_log=None, cancel_event=None) -> BuildResult:
                             work=work,
                             redirect_dirs=redirect_dirs,
                             windowed=cfg.windowed,
+                            keep_dirs=list(cfg.installer_keep_dirs),
+                            keep_files=list(cfg.installer_keep_files),
+                            default_install_dir=cfg.installer_default_dir.strip(),
                             logger=logger,
                             cancel_event=cancel_event,
                         )

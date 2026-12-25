@@ -7,7 +7,7 @@
 - 打包器本体**只用标准库**，源码零依赖直接跑
 - 打包后的 exe 不依赖目标机器的 Python
 
-当前版本 **v1.7.0**：支持 PyInstaller / Nuitka 双打包引擎，提供 Tkinter GUI 与命令行；内置全量依赖收集、动态导入补全、录制依赖、打包后自检、运行时崩溃日志、数据目录外置与 Web 服务单实例保护；支持用打包后的 exe 内置 Python 直接运行包内 `.py` 工具；支持生成纯 Python 一键安装包（不改业务代码，升级保留数据与配置）。
+当前版本 **v1.7.1**：支持 PyInstaller / Nuitka 双打包引擎，提供 Tkinter GUI 与命令行；内置全量依赖收集、动态导入补全、录制依赖、打包后自检、运行时崩溃日志、数据目录外置与 Web 服务单实例保护；支持用打包后的 exe 内置 Python 直接运行包内 `.py` 工具；支持生成纯 Python 一键安装包（不改业务代码，升级保留数据与配置），并可自定义安装默认目录、额外保留目录与额外保留文件/通配。
 
 历史要点：
 - v1.5.3：高级选项可选「字符串动态扫描（仅带点/任意词/关闭）」与「自动裁剪未用可选子模块」
@@ -186,6 +186,9 @@ cd D:\deploy\my-web-app\_internal
 | **无复制时重定向配置** | 空 | `nocopy` 模式额外指定要重定向读写的配置文件（逗号分隔，可用 `*` 通配）；留空自动识别 json/ini/cfg/conf/yaml/yml/toml |
 | **字符串动态扫描** | 仅带点（标准） | 见第 5 节：`仅带点（标准）` / `任意词（放宽，最大宽松）` / `关闭（严格）` |
 | **打包引擎** | PyInstaller（默认） | `PyInstaller（默认）` 或 `Nuitka（本机小工具，需 C 编译器）`。Nuitka 适合本机小工具（启动较快、源码编译保护），不支持数据文件处理/外置数据目录/hook 目录/额外 runtime hook；Web 服务、大库项目继续用 PyInstaller（详见第 17 节） |
+| **安装默认目录** | 空 | 生成安装程序时的默认安装路径；留空按用户 `%LOCALAPPDATA%\Programs\<名称>`；可填 `D:\Apps\my-web`（支持环境变量） |
+| **安装保留目录** | 空 | 安装/升级不覆盖的额外目录，逗号分隔（自动含 `data`/`instance`/外置数据目录），如 `uploads,logs,config/cache`（详见第 19 节） |
+| **安装保留文件** | 空 | 安装/升级不覆盖的额外文件/通配，逗号分隔，如 `_internal\assets\message.txt,*.secret,data\*.db`；留空用内置规则（详见第 19 节） |
 
 > 多个输入框都支持中文顿号、英文逗号分隔（`split` 同时识别 `,` 和 `、`）。
 
@@ -308,6 +311,9 @@ python src\packer_cli.py clear-record <项目目录>   清除录制记录
 | `--scan-strings off\|dotted\|any` | 字符串动态扫描：`dotted` 仅带点（默认）/ `any` 最大宽松 / `off` 严格 |
 | `--engine pyinstaller\|nuitka` | 打包引擎：`pyinstaller`（默认）/ `nuitka`（本机小工具，需要 C 编译器；Nuitka 会自动使用/下载 MinGW64） |
 | `--installer` | 打包成功后同时生成纯 Python 一键安装包目录 `<输出>/<名称>-installer/`（安装.bat + install.py + uninstall.py + payload；不改业务代码，保留 data 与现场配置） |
+| `--installer-keep-dirs` | 安装包额外保留目录，逗号分隔（相对于安装目录，如 `uploads,logs,agent/config`；自动包含 `data`/`instance`/外置数据目录） |
+| `--installer-keep-files` | 安装包额外保留文件/通配，逗号分隔（如 `_internal/src/config.py,*.ini,data/*.db`；留空用内置规则） |
+| `--installer-default-dir` | 安装程序默认安装目录（如 `D:\Apps\my-web`；留空按用户 `%LOCALAPPDATA%\Programs\<名称>`） |
 | `--auto-trim` / `--no-auto-trim` | 自动排除未使用的 onnxruntime 可选子模块，默认开 |
 | `--hidden-import a,b` | 附加 hidden-import |
 | `--exclude-module a,b` | 排除模块 |
@@ -605,7 +611,7 @@ PyPacker/
 | Nuitka 引擎参数/入口前导代码注入 | src/packer_core.py | `_build_nuitka()`、`_nuitka_preamble()`、`_inject_python_preamble()`、`_prepare_nuitka_data()`、`_copy_nuitka_output()` |
 | 打包引擎默认值/选项 | src/packer_gui.py、src/packer_cli.py、src/packer_core.py | `var_engine`、`--engine`、`BuildConfig.engine` |
 | 安装程序生成/安装脚本模板 | src/packer_installer.py、src/packer_core.py | `make_installer()`、`INSTALL_PY_TEMPLATE`、`UNINSTALL_PY_TEMPLATE`、`BuildConfig.make_installer` |
-| GUI 安装程序勾选/CLI 参数 | src/packer_gui.py、src/packer_cli.py | `var_make_installer`、`--installer` |
+| GUI 安装程序勾选/CLI 参数 | src/packer_gui.py、src/packer_cli.py | `var_make_installer`、`--installer`、`--installer-keep-dirs`、`--installer-keep-files`、`--installer-default-dir` |
 | warn 补全的过滤规则/上限 | src/packer_core.py | `WEAK_WARN_FLAGS`、`PY2_NAME_RE`、`import_check_many()`、`candidates[:limit]` |
 | 自检超时自动放宽公式 | src/packer_core.py | `build()` 里 `eff_timeout = max(...)` |
 | 无害警告归类表 | src/packer_core.py | `_summarize_pyi_warnings()` |
@@ -866,7 +872,30 @@ v1.7.0 起，PyPacker 可以在正常打包成功后**额外生成一个纯 Pyth
 - **默认保留 `data\`（以及现场配置）**，只删除程序文件、快捷方式、注册表项；
 - 加 `--purge-data` 会连同数据目录、现场配置一起删除（谨慎使用）。
 
-### 19.4 数据与配置保护规则
+### 19.4 安装包可配置参数（保留目录 / 保留文件 / 默认安装目录）
+
+v1.7.1 起安装包生成支持自定义保护规则，GUI 在「高级选项」底部三个字段填写，CLI 对应
+
+| 参数 | GUI 字段 | 作用 | 示例 |
+|---|---|---|---|
+| `--installer-keep-dirs` | 安装保留目录 | **额外**保留目录，逗号分隔；相对安装目录，支持子目录；自动包含 `data`、`instance` 与外置数据目录；不会打进 payload、升级不覆盖、`--backup-data` 会备份、卸载默认保留、`--purge-data` 才删除 | `uploads,logs,config/cache` |
+| `--installer-keep-files` | 安装保留文件 | **额外**保留文件/通配，逗号分隔；相对路径，支持 `* ? []`；已存在不覆盖（新默认另存 `*.new`）；卸载默认保留、`--purge-data` 才删除；内置规则仍生效 | `_internal/assets/message.txt,*.secret,data/*.db` |
+| `--installer-default-dir` | 安装默认目录 | 安装程序默认安装路径；支持 `%LOCALAPPDATA%` 等环境变量与 `~`；留空使用 `%LOCALAPPDATA%\Programs\<名称>` | `D:\Apps\my-web` |
+
+```bat
+python src\packer_cli.py build D:\你的项目 --mode onedir --ui console --name my-web ^
+  --installer ^
+  --installer-keep-dirs "uploads,logs,config/cache" ^
+  --installer-keep-files "_internal\assets\message.txt,*.secret,data\*.db" ^
+  --installer-default-dir "D:\Apps\my-web"
+```
+
+- 匹配规则：保留目录按目录前缀匹配（不区分大小写；`config` 匹配 `config/...`，`config/cache` 只匹配该子目录）；保留文件按相对路径/通配匹配
+- 校验：保留目录不能是绝对路径、不能含 `..`、不能是整个 `_internal`；保留文件同样不能越界；不合法时打包失败并明确提示
+- 自动/内置保护仍生效：即使不填，`data`、`instance`、外置数据目录默认保留；`_internal\src\config.py` 以及 exe 旁 `config.*` / `*.db` / `*.sqlite` / `*.key` 等默认保留
+- 保留目录只影响安装/升级/卸载时的文件处理，不会改变程序代码；需要读写这些目录的业务逻辑照旧
+
+### 19.5 数据与配置保护规则
 
 | 场景 | 行为 |
 |---|---|
@@ -879,7 +908,7 @@ v1.7.0 起，PyPacker 可以在正常打包成功后**额外生成一个纯 Pyth
 
 > 说明：`payload` 来自本次干净构建，安装/升级只覆盖程序文件；即使误操作，也可先用 `--backup-data` 留备份。
 
-### 19.5 Web 服务示例（含附带 .py 工具）
+### 19.6 Web 服务示例（含附带 .py 工具）
 
 ```bat
 :: 1. 打 Web 服务 + 安装包
@@ -894,7 +923,7 @@ cd /d D:\Apps\my-web\_internal
 ..\my-web.exe --pypacker-run-py tools\my_tool.py --help
 ```
 
-### 19.6 注意与限制
+### 19.7 注意与限制
 
 - 安装器（`install.py`/`uninstall.py`）需要目标机有 **Python 3.12**（`python` 命令可用）；被安装的程序本身仍是独立 exe，运行不依赖目标机 Python。
 - 默认按用户安装到 `%LOCALAPPDATA%\Programs\<名称>`；如果装到 `Program Files` 等只读目录，普通用户运行时写 `data\` 会失败，请装到可写目录或给数据目录授权。

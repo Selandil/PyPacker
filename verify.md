@@ -63,3 +63,15 @@ cd dist_packer\dyn_demo\_internal
 ```
 
 预期：与直接运行 exe 一样输出资源文件内容与 `beta` 插件内容；不存在的脚本会提示「找不到脚本」。
+
+## 8. 安装程序自定义参数（v1.7.1）
+
+```bat
+python src\packer_cli.py build samples\dynamic_pkg --mode onedir --ui console --name cfgapp ^
+  --output <临时目录>\out --installer ^
+  --installer-keep-dirs "uploads,config/cache" ^
+  --installer-keep-files "_internal/assets/message.txt,*.secret" ^
+  --installer-default-dir "<临时目录>\default_app"
+```
+
+预期：生成的 `install.py` 中 `KEEP_DIRS=['config/cache','data','instance','uploads']`、`EXTRA_KEEP_FILES=['_internal/assets/message.txt','*.secret']`、`DEFAULT_INSTALL_DIR` 为指定目录；不带 `--dir` 安装到默认目录；升级保留 `uploads`、`config/cache`、`data` 与修改过的 `message.txt` 并生成 `message.txt.new`；`--backup-data` zip 含三个目录；卸载默认保留、`--purge-data` 全清；`--installer-keep-dirs "../evil"` 构建失败并提示相对路径限制。
