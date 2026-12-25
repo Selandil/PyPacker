@@ -88,7 +88,7 @@ def _clean_rel_patterns(items: list[str], label: str, allow_glob: bool) -> list[
             raise RuntimeError("%s 不能是安装目录本身或其上级目录：%s" % (label, raw))
         if os.path.isabs(s) or re.match(r"^[A-Za-z]:", s) or any(part == ".." for part in s.split("/")):
             raise RuntimeError("%s 只能是安装目录内的相对路径，不能是绝对路径或包含 ..：%s" % (label, raw))
-        if s.lower() == "_internal":
+        if s.lower() == "_internal" or (allow_glob and re.sub(r"[*?\[\]]+", "", s).strip("/").lower() == "_internal"):
             kind = "文件/通配" if allow_glob else "目录"
             raise RuntimeError("%s 不能匹配整个 _internal（会导致程序文件无法升级）：%s" % (kind, raw))
         if not allow_glob and any(ch in s for ch in "*?["):
@@ -188,11 +188,17 @@ def _usage_text(app_name: str, app_version: str, exe_name: str, keep_dirs: list[
        --no-shortcut     不创建开始菜单/桌面快捷方式
        --no-launch       安装完成后不自动启动程序
        --no-kill         升级时不自动关闭正在运行的程序
+       --force-dir       允许安装到非空且无安装清单的目录（谨慎）
 
 二、卸载
   在 Windows「设置 → 应用」中卸载，或运行安装目录下的 uninstall.bat。
   默认保留上面的保留目录与现场配置；加 --purge-data 可连带删除数据：
        python uninstall.py --purge-data
+  若安装目录还有无法归类的未知文件，--purge-data 会保留它们并提示；
+  确认后可在同一目录执行：
+       python uninstall.py --purge-data --force-purge
+  注意：uninstall.py 只能在安装目录（存在 .pypacker_install.json）运行，
+  不要在安装包（安装.bat 所在目录）里直接运行。
 
 三、保护规则
   - 保留目录（不覆盖、卸载默认保留）：{dirs_line}
@@ -594,6 +600,20 @@ def install(args):
 
     existed = install_dir.exists()
     manifest_path = install_dir / MANIFEST_NAME
+    old_app = ""
+    other_app = False
+    if manifest_path.is_file():
+        try:
+            old_manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+            old_app = str(old_manifest.get("app") or "")
+            if old_app and old_app != APP_NAME:
+                other_app = True
+        except Exception:
+            other_app = True
+    if existed and other_app and not args.force_dir:
+        _say("错误：目标目录已安装其他应用（%s）：%s" % (old_app or "未知", install_dir))
+        _say("请换一个安装目录，或确认无误后加 --force-dir 参数")
+        return 1
     if existed and not manifest_path.is_file() and not args.force_dir:
         try:
             nonempty = any(install_dir.iterdir())
@@ -898,6 +918,8 @@ def uninstall(args):
     if recorded and os.path.normcase(os.path.abspath(recorded)) != os.path.normcase(os.path.abspath(str(install_dir))):
         _say("错误：安装清单记录的安装目录与本目录不一致：%s" % recorded)
         return 1
+    if args.force_purge and not args.purge_data:
+        _say("提示：--force-purge 仅在同时使用 --purge-data 时生效")
     if not args.no_kill:
         _kill_running(APP_EXE, allow_kill=True)
     elif _kill_running(APP_EXE, allow_kill=False):
@@ -963,7 +985,6 @@ def uninstall(args):
             if _inside(d, install_dir) and (d.exists() or _is_link(d)):
                 _remove_link_or_dir(d)
                 _say("已删除数据目录：%s" % d)
-        # 白名单清理：清单内文件、保留配置/数据文件、运行时联接（junction/symlink）
         for rel in list(manifest.get("files", [])) + list(manifest.get("preserved", [])) + list(manifest.get("preserved_new", [])):
             if str(rel).replace("\\", "/") in self_files:
                 continue
@@ -972,28 +993,46 @@ def uninstall(args):
                 try:
                     if p.is_file():
                         p.unlink()
+                        removed += 1
                 except OSError:
-                    pass
-        for cur, dirs, fnames in os.walk(str(install_dir), topdown=False, followlinks=False):
+                    failed += 1
+        leftovers = []
+        dirs_all = []
+        links = []
+        for cur, dirs, fnames in os.walk(str(install_dir), topdown=True, followlinks=False):
             curp = Path(cur)
-            for d in list(dirs):
+            keep_dirs = []
+            for d in dirs:
                 dp = curp / d
                 if _is_link(dp):
-                    _remove_link_or_dir(dp)
+                    links.append(dp)
+                else:
+                    keep_dirs.append(d)
+            dirs[:] = keep_dirs
+            dirs_all.append(curp)
             for f in fnames:
                 fp = curp / f
                 rel = fp.relative_to(install_dir).as_posix()
-                if rel in self_files:
+                if _is_link(fp):
+                    links.append(fp)
+                elif rel in self_files:
                     continue
-                if _is_kept_file(rel):
-                    try:
-                        fp.unlink()
-                    except OSError:
-                        pass
-        # 删除空目录（联接已在上一步清理）
-        dirs_all = []
-        for cur, dirs, fnames in os.walk(str(install_dir), topdown=False, followlinks=False):
-            dirs_all.append(Path(cur))
+                elif fp.is_file():
+                    leftovers.append(fp)
+        for lp in links:
+            _remove_link_or_dir(lp)
+        if leftovers and not args.force_purge:
+            names = "、".join(str(p.relative_to(install_dir)) for p in leftovers[:8])
+            _say("保留 %d 个未知文件未删除（加 --force-purge 重新运行可强制清除）：%s%s" % (
+                len(leftovers), names, "..." if len(leftovers) > 8 else ""))
+            _say("安装清单与卸载脚本已保留，可在本目录重新运行 uninstall.py --purge-data --force-purge")
+            return 1
+        for fp in leftovers:
+            try:
+                fp.unlink()
+                removed += 1
+            except OSError:
+                failed += 1
         for d in sorted(dirs_all, key=lambda x: len(x.parts), reverse=True):
             if d == install_dir:
                 continue
@@ -1001,41 +1040,6 @@ def uninstall(args):
                 d.rmdir()
             except OSError:
                 pass
-        # 检查剩余未知文件：默认保留并提示，--force-purge 才强删
-        leftovers = []
-        for cur, dirs, fnames in os.walk(str(install_dir), topdown=False, followlinks=False):
-            curp = Path(cur)
-            for d in list(dirs):
-                if _is_link(curp / d):
-                    _remove_link_or_dir(curp / d)
-            for f in fnames:
-                fp = curp / f
-                rel = fp.relative_to(install_dir).as_posix()
-                if rel in self_files:
-                    continue
-                if _is_link(fp):
-                    _remove_link_or_dir(fp)
-                elif fp.is_file():
-                    leftovers.append(fp)
-        if leftovers and not args.force_purge:
-            names = "、".join(str(p.relative_to(install_dir)) for p in leftovers[:8])
-            _say("保留 %d 个未知文件未删除（加 --force-purge 重新运行可强制清除）：%s%s" % (
-                len(leftovers), names, "..." if len(leftovers) > 8 else ""))
-            _say("安装清单与卸载脚本已保留，可在本目录重新运行 uninstall.py --purge-data --force-purge")
-            return 1
-        if leftovers:
-            for fp in leftovers:
-                try:
-                    fp.unlink()
-                except OSError:
-                    pass
-            leftovers = []
-            for d in sorted([p for p in install_dir.rglob("*") if p.is_dir()],
-                            key=lambda x: len(x.parts), reverse=True):
-                try:
-                    d.rmdir()
-                except OSError:
-                    pass
         for nm in self_files:
             p = install_dir / nm
             try:
@@ -1055,13 +1059,16 @@ def uninstall(args):
         if kept:
             _say("已保留数据目录：%s" % "、".join(kept))
 
-    for nm in self_files:
-        p = install_dir / nm
-        try:
-            if p.is_file() or p.is_symlink():
-                p.unlink()
-        except OSError:
-            pass
+    if failed:
+        _say("有 %d 个文件未能删除（可能被占用或只读）；已保留卸载脚本与清单，处理后可在本目录重新运行 uninstall.py" % failed)
+    else:
+        for nm in self_files:
+            p = install_dir / nm
+            try:
+                if p.is_file() or p.is_symlink():
+                    p.unlink()
+            except OSError:
+                pass
     # 自删：清掉空的子目录与安装目录（数据目录保留时删不掉，属正常）
     for cur, dirs, fnames in os.walk(str(install_dir), topdown=False, followlinks=False):
         curp = Path(cur)

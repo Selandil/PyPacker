@@ -83,3 +83,10 @@ python src\packer_cli.py build samples\dynamic_pkg --mode onedir --ui console --
 3. 安装后创建 `data` 与 `_internal/data` 目录联接，运行 `uninstall.py --purge-data`：联接与数据目录均被清理、无残留；若安装目录含未知文件，默认保留并提示，再运行 `uninstall.py --purge-data --force-purge` 后完全清空
 4. `--installer-keep-dirs "../evil"`、`--installer-keep-dirs "./"`、`--installer-default-dir "relative\path"` 应在步骤 1 之前构建失败；只传 `--installer-*` 但未加 `--installer` 时打印提示且不生成安装程序
 5. GUI：点「安装选项…」弹窗可见三个字段并正确写入 BuildConfig
+
+## 10. 复查收尾（v1.7.3）
+
+- `--installer-keep-files "_internal/*"` 在步骤 1 前失败
+- 同目录已有其他应用清单（app 名不同）时安装被拒绝；`--force-dir` 可覆盖
+- 安装目录放未知 `backup.db` 并建指向外部目录的 junction：`--purge-data` 保留未知文件与外目标文件、移除联接并保留卸载脚本；再 `--purge-data --force-purge` 清空目录且外部目标完好
+- 只读文件导致默认卸载失败时保留卸载脚本/清单，去除只读后可重试成功
