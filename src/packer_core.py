@@ -1868,6 +1868,27 @@ def build(cfg: BuildConfig, on_log=None, cancel_event=None) -> BuildResult:
         if engine not in ("pyinstaller", "nuitka"):
             raise BuildError("打包引擎只能是 pyinstaller / nuitka，当前：%s" % cfg.engine)
         result.engine = engine
+        if cfg.make_installer:
+            try:
+                from packer_installer import _clean_rel_patterns
+            except Exception:
+                _clean_rel_patterns = None
+            if _clean_rel_patterns is not None:
+                try:
+                    cfg.installer_keep_dirs = _clean_rel_patterns(
+                        list(cfg.installer_keep_dirs), "安装时额外保留目录", allow_glob=False)
+                    cfg.installer_keep_files = _clean_rel_patterns(
+                        list(cfg.installer_keep_files), "安装时额外保留文件", allow_glob=True)
+                except Exception as exc:
+                    raise BuildError(str(exc))
+            d = (cfg.installer_default_dir or "").strip().strip('"')
+            if d:
+                expanded = os.path.expandvars(os.path.expanduser(d))
+                if not os.path.isabs(expanded):
+                    raise BuildError("安装默认目录必须是绝对路径（如 D:\\Apps\\my-web）或留空：%s" % cfg.installer_default_dir)
+                cfg.installer_default_dir = d
+            else:
+                cfg.installer_default_dir = ""
         # 宽松模式（any）尽量宽：不受历次收紧规则影响（全文件字符串 + GUI 全量 + 关自动裁剪 + warn 不过滤）
         loose = scan_strings == "any"
         effective_collect_gui = bool(cfg.collect_all_gui) or loose
@@ -2377,6 +2398,9 @@ def build(cfg: BuildConfig, on_log=None, cancel_event=None) -> BuildResult:
                     raise
                 except Exception as exc:  # noqa: BLE001
                     shutil.rmtree(str(out_dir / (name + "-installer.tmp")), ignore_errors=True)
+                    if work is not None:
+                        shutil.rmtree(str(work), ignore_errors=True)
+                        result.work_dir = ""
                     result.ok = False
                     result.error = "打包成功但生成安装程序失败：%s" % exc
                     logger.log("生成安装程序失败：%s" % exc)

@@ -21,6 +21,8 @@ def _split_list(value: str) -> list[str]:
 
 
 def cmd_build(args) -> int:
+    if not args.installer and (args.installer_keep_dirs or args.installer_keep_files or args.installer_default_dir):
+        print("提示：指定了 --installer-* 参数但未加 --installer，本次不会生成安装程序")
     cfg = core.BuildConfig(
         project_dir=args.project,
         entry=args.entry or "",

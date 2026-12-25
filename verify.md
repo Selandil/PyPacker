@@ -75,3 +75,11 @@ python src\packer_cli.py build samples\dynamic_pkg --mode onedir --ui console --
 ```
 
 预期：生成的 `install.py` 中 `KEEP_DIRS=['config/cache','data','instance','uploads']`、`EXTRA_KEEP_FILES=['_internal/assets/message.txt','*.secret']`、`DEFAULT_INSTALL_DIR` 为指定目录；不带 `--dir` 安装到默认目录；升级保留 `uploads`、`config/cache`、`data` 与修改过的 `message.txt` 并生成 `message.txt.new`；`--backup-data` zip 含三个目录；卸载默认保留、`--purge-data` 全清；`--installer-keep-dirs "../evil"` 构建失败并提示相对路径限制。
+
+## 9. 安装/卸载安全边界（v1.7.2）
+
+1. 在安装包目录（`<名称>-installer`）直接运行 `python uninstall.py` / `python uninstall.py --purge-data`：应退出码 1，提示缺少 `.pypacker_install.json`，安装包 payload 完好
+2. 安装到安装包目录的上级目录，或安装到含其他文件的非空目录：应被拒绝并保留原文件（确认后可用 `--force-dir`）
+3. 安装后创建 `data` 与 `_internal/data` 目录联接，运行 `uninstall.py --purge-data`：联接与数据目录均被清理、无残留；若安装目录含未知文件，默认保留并提示，再运行 `uninstall.py --purge-data --force-purge` 后完全清空
+4. `--installer-keep-dirs "../evil"`、`--installer-keep-dirs "./"`、`--installer-default-dir "relative\path"` 应在步骤 1 之前构建失败；只传 `--installer-*` 但未加 `--installer` 时打印提示且不生成安装程序
+5. GUI：点「安装选项…」弹窗可见三个字段并正确写入 BuildConfig

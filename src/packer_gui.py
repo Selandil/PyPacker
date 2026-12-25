@@ -142,6 +142,7 @@ class PackerApp(tk.Tk):
         ttk.Radiobutton(f_mode, text="目录版（启动更快、更不易误报）", variable=self.var_mode, value="onedir").pack(side="left", padx=(12, 0))
         ttk.Checkbutton(f_mode, text="目录版同时打 zip", variable=self.var_zip).pack(side="left", padx=(12, 0))
         ttk.Checkbutton(f_mode, text="同时生成安装程序", variable=self.var_make_installer).pack(side="left", padx=(12, 0))
+        ttk.Button(f_mode, text="安装选项…", command=self._open_installer_options, width=10).pack(side="left", padx=(6, 0))
         ttk.Radiobutton(f_mode, text="控制台程序", variable=self.var_windowed, value=False).pack(side="left", padx=(12, 0))
         ttk.Radiobutton(f_mode, text="窗口程序（无控制台）", variable=self.var_windowed, value=True).pack(side="left", padx=(12, 0))
 
@@ -243,21 +244,6 @@ class PackerApp(tk.Tk):
             row=11, column=1, sticky="w", pady=3)
         ttk.Label(adv, text="Nuitka 仅用于本机小工具（不支持数据文件处理/外置目录/Web 服务）", foreground="#888").grid(
             row=11, column=2, sticky="w", padx=(6, 0))
-
-        ttk.Label(adv, text="安装默认目录").grid(row=12, column=0, sticky="e", padx=(0, 6), pady=3)
-        ttk.Entry(adv, textvariable=self.var_installer_default_dir).grid(row=12, column=1, sticky="ew", pady=3)
-        ttk.Label(adv, text="留空=%LOCALAPPDATA%\\Programs\\<名称>；可填 D:\\Apps\\<名称>", foreground="#888").grid(
-            row=12, column=2, sticky="w", padx=(6, 0))
-
-        ttk.Label(adv, text="安装保留目录").grid(row=13, column=0, sticky="e", padx=(0, 6), pady=3)
-        ttk.Entry(adv, textvariable=self.var_installer_keep_dirs).grid(row=13, column=1, sticky="ew", pady=3)
-        ttk.Label(adv, text="逗号分隔（自动含 data/instance/外置数据目录），如 uploads,logs", foreground="#888").grid(
-            row=13, column=2, sticky="w", padx=(6, 0))
-
-        ttk.Label(adv, text="安装保留文件").grid(row=14, column=0, sticky="e", padx=(0, 6), pady=3)
-        ttk.Entry(adv, textvariable=self.var_installer_keep_files).grid(row=14, column=1, sticky="ew", pady=3)
-        ttk.Label(adv, text="逗号分隔/支持通配，如 _internal\\src\\config.py,*.ini,data\\*.db", foreground="#888").grid(
-            row=14, column=2, sticky="w", padx=(6, 0))
 
         f_btn = ttk.Frame(root)
         f_btn.grid(row=3, column=0, sticky="ew", pady=(10, 4))
@@ -370,6 +356,40 @@ class PackerApp(tk.Tk):
             self._update_py_label()
 
     # ------------------------------------------------------------ 其它选择
+    def _open_installer_options(self):
+        """安装程序可选参数：默认安装目录 / 额外保留目录 / 额外保留文件。"""
+        top = tk.Toplevel(self)
+        top.title("安装程序选项")
+        top.resizable(False, False)
+        try:
+            top.transient(self)
+        except Exception:
+            pass
+        frm = ttk.Frame(top, padding=14)
+        frm.pack(fill="both", expand=True)
+        rows = [
+            ("安装默认目录", self.var_installer_default_dir,
+             "留空=%LOCALAPPDATA%\\Programs\\<名称>；可填 D:\\Apps\\<名称>（必须是绝对路径）"),
+            ("安装保留目录", self.var_installer_keep_dirs,
+             "逗号分隔；自动含 data/instance/外置数据目录；如 uploads,logs,config/cache"),
+            ("安装保留文件", self.var_installer_keep_files,
+             "逗号分隔，支持通配 * ? []；如 _internal\\src\\config.py,*.ini,data\\*.db"),
+        ]
+        for i, (label, var, hint) in enumerate(rows):
+            ttk.Label(frm, text=label).grid(row=i * 2, column=0, sticky="e", padx=(0, 6), pady=(6, 0))
+            ttk.Entry(frm, textvariable=var, width=64).grid(row=i * 2, column=1, sticky="ew", pady=(6, 0))
+            ttk.Label(frm, text=hint, foreground="#888").grid(row=i * 2 + 1, column=1, sticky="w", pady=(2, 0))
+        ttk.Label(frm, text="说明：仅勾选「同时生成安装程序」时生效；更多规则见 README 第 19.4 节",
+                  foreground="#888").grid(row=6, column=0, columnspan=2, sticky="w", pady=(12, 0))
+        ttk.Button(frm, text="关闭", command=top.destroy).grid(row=7, column=1, sticky="e", pady=(10, 0))
+        top.update_idletasks()
+        try:
+            x = self.winfo_rootx() + max(40, (self.winfo_width() - top.winfo_reqwidth()) // 2)
+            y = self.winfo_rooty() + max(40, (self.winfo_height() - top.winfo_reqheight()) // 2)
+            top.geometry("+%d+%d" % (x, y))
+        except Exception:
+            pass
+
     def _choose_icon(self):
         f = filedialog.askopenfilename(title="选择 .ico 图标", filetypes=[("图标文件", "*.ico"), ("所有文件", "*.*")])
         if f:

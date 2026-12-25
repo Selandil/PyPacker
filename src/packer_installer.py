@@ -4,6 +4,7 @@ from __future__ import annotations
 import fnmatch
 import json
 import os
+import posixpath
 import re
 import shutil
 import time
@@ -79,13 +80,17 @@ def _copy_tree_filtered(src: Path, dst: Path, root_rel: str = "", keep_dirs: lis
 def _clean_rel_patterns(items: list[str], label: str, allow_glob: bool) -> list[str]:
     out: list[str] = []
     for raw in items or []:
-        s = str(raw).replace("\\", "/").strip().strip("/")
+        s = str(raw).replace("\\", "/").strip()
         if not s:
             continue
+        s = posixpath.normpath(s)
+        if s in (".", ".."):
+            raise RuntimeError("%s 不能是安装目录本身或其上级目录：%s" % (label, raw))
         if os.path.isabs(s) or re.match(r"^[A-Za-z]:", s) or any(part == ".." for part in s.split("/")):
             raise RuntimeError("%s 只能是安装目录内的相对路径，不能是绝对路径或包含 ..：%s" % (label, raw))
         if s.lower() == "_internal":
-            raise RuntimeError("%s 不能是整个 _internal 目录（会导致程序文件无法升级）：%s" % (label, raw))
+            kind = "文件/通配" if allow_glob else "目录"
+            raise RuntimeError("%s 不能匹配整个 _internal（会导致程序文件无法升级）：%s" % (kind, raw))
         if not allow_glob and any(ch in s for ch in "*?["):
             raise RuntimeError("%s 不支持通配符，请填具体目录名：%s" % (label, raw))
         if s not in out:
@@ -108,9 +113,7 @@ def _render_install_py(app_name: str, app_version: str, exe_name: str, publisher
         "__EXTRA_KEEP_FILES__": repr(list(extra_keep_files)),
         "__DEFAULT_INSTALL_DIR__": repr(default_install_dir or ""),
     }
-    for k, v in mapping.items():
-        src = src.replace(k, v)
-    return src
+    return re.sub(r"__[A-Z][A-Z0-9_]*__", lambda m: mapping.get(m.group(0), m.group(0)), src)
 
 
 def _render_uninstall_py(app_name: str, app_version: str, exe_name: str, app_id: str,
@@ -124,9 +127,7 @@ def _render_uninstall_py(app_name: str, app_version: str, exe_name: str, app_id:
         "__KEEP_DIRS__": repr(list(keep_dirs)),
         "__EXTRA_KEEP_FILES__": repr(list(extra_keep_files)),
     }
-    for k, v in mapping.items():
-        src = src.replace(k, v)
-    return src
+    return re.sub(r"__[A-Z][A-Z0-9_]*__", lambda m: mapping.get(m.group(0), m.group(0)), src)
 
 
 def _bat_install() -> str:
@@ -243,7 +244,7 @@ def make_installer(*, app_name: str, app_version: str, author: str, onefile: boo
     user_keep_dirs = _clean_rel_patterns(list(keep_dirs or []), "安装时额外保留目录", allow_glob=False)
     user_keep_files = _clean_rel_patterns(list(keep_files or []), "安装时额外保留文件", allow_glob=True)
     keep_dirs_all = sorted({x.lower(): x for x in (["data", "instance"] + redirect_clean + user_keep_dirs)}.values())
-    default_dir = (default_install_dir or "").strip()
+    default_dir = (default_install_dir or "").strip().strip('"')
 
     final_dir = out_dir / (name + "-installer")
     marker = final_dir / INSTALLER_MARKER
@@ -276,12 +277,19 @@ def make_installer(*, app_name: str, app_version: str, author: str, onefile: boo
             raise RuntimeError("找不到目录版产物：%s" % exe_src)
         shutil.copy2(str(exe_src), str(payload / exe_name))
         internal = base / "_internal"
-        if internal.is_dir():
-            _copy_tree_filtered(internal, payload / "_internal", root_rel="_internal",
-                                keep_dirs=keep_dirs_all, cancel_event=cancel_event)
+        if not internal.is_dir():
+            raise RuntimeError("目录版产物缺少 _internal，无法生成安装包：%s" % internal)
+        _copy_tree_filtered(internal, payload / "_internal", root_rel="_internal",
+                            keep_dirs=keep_dirs_all, cancel_event=cancel_event)
 
     if cancel_event is not None and cancel_event.is_set():
         raise InstallerCancelled()
+    if logger:
+        try:
+            nfiles = sum(1 for x in payload.rglob("*") if x.is_file())
+            logger.log("安装包 payload 文件数：%d" % nfiles)
+        except OSError:
+            pass
 
     (staging / "install.py").write_text(
         _render_install_py(name, app_version, exe_name, publisher, app_id, windowed,
@@ -307,11 +315,24 @@ def make_installer(*, app_name: str, app_version: str, author: str, onefile: boo
     (staging / INSTALLER_MARKER).write_text(json.dumps(marker_data, ensure_ascii=False, indent=2),
                                              encoding="utf-8", newline="\n")
 
+    old_dir = None
     if final_dir.exists():
-        shutil.rmtree(str(final_dir), ignore_errors=False)
-        if final_dir.exists():
-            raise RuntimeError("旧的安装包目录无法清理（可能仍有文件被占用）：%s" % final_dir)
-    staging.rename(final_dir)
+        old_dir = out_dir / (name + "-installer.old-" + str(int(time.time())))
+        try:
+            final_dir.rename(old_dir)
+        except OSError as exc:
+            raise RuntimeError("旧安装包目录被占用，无法替换：%s（%s）" % (final_dir, exc))
+    try:
+        staging.rename(final_dir)
+    except Exception:
+        if old_dir is not None and old_dir.exists() and not final_dir.exists():
+            try:
+                old_dir.rename(final_dir)
+            except OSError:
+                pass
+        raise
+    if old_dir is not None:
+        shutil.rmtree(str(old_dir), ignore_errors=True)
     return final_dir
 
 
@@ -395,10 +416,15 @@ def _is_link(p):
 
 def _find_running(exe_name):
     try:
-        r = subprocess.run(["tasklist", "/FI", "IMAGENAME eq " + exe_name, "/NH"],
+        r = subprocess.run(["tasklist", "/FI", "IMAGENAME eq " + exe_name, "/NH", "/FO", "CSV"],
                            capture_output=True, text=True, timeout=10, errors="replace")
         out = (r.stdout or "") + (r.stderr or "")
-        return exe_name.lower() in out.lower()
+        low = exe_name.lower()
+        for line in out.splitlines():
+            s = line.strip().lower()
+            if s.startswith('"' + low + '"') or s.startswith(low + ","):
+                return True
+        return False
     except Exception:
         return False
 
@@ -522,7 +548,8 @@ def _copy_file(src, dst):
                 os.chmod(dst, 0o666)
             except OSError:
                 pass
-            time.sleep(0.25 * (i + 1))
+            if i < 5:
+                time.sleep(0.25 * (i + 1))
     raise last
 
 
@@ -558,12 +585,24 @@ def install(args):
     if install_dir == here or here in install_dir.parents:
         _say("错误：安装目录不能是安装包目录本身或其子目录：%s" % install_dir)
         return 1
+    if install_dir in here.parents:
+        _say("错误：安装目录不能是安装包目录的上级目录：%s" % install_dir)
+        return 1
     if not (payload / APP_EXE).is_file():
         _say("错误：payload 中缺少主程序 %s" % APP_EXE)
         return 1
 
     existed = install_dir.exists()
     manifest_path = install_dir / MANIFEST_NAME
+    if existed and not manifest_path.is_file() and not args.force_dir:
+        try:
+            nonempty = any(install_dir.iterdir())
+        except OSError:
+            nonempty = True
+        if nonempty:
+            _say("错误：安装目录非空且不是已有安装（可能是其他程序的目录）：%s" % install_dir)
+            _say("请换一个安装目录，或确认无误后加 --force-dir 参数")
+            return 1
     if existed:
         if not args.no_kill:
             _kill_running(APP_EXE, allow_kill=True)
@@ -662,6 +701,7 @@ def main(argv=None):
     ap.add_argument("--no-shortcut", action="store_true", help="不创建开始菜单/桌面快捷方式")
     ap.add_argument("--no-launch", action="store_true", help="安装完成后不自动启动程序")
     ap.add_argument("--no-kill", action="store_true", help="不自动关闭正在运行的程序")
+    ap.add_argument("--force-dir", action="store_true", help="允许安装到非空的非安装目录（谨慎使用）")
     args = ap.parse_args(argv)
     try:
         return install(args)
@@ -713,6 +753,8 @@ APP_ID = __APP_ID__
 KEEP_DIRS = __KEEP_DIRS__
 EXTRA_KEEP_FILES = __EXTRA_KEEP_FILES__
 MANIFEST_NAME = ".pypacker_install.json"
+CONFIG_EXTS = {".ini", ".cfg", ".conf", ".json", ".yaml", ".yml", ".toml", ".env",
+               ".db", ".sqlite", ".sqlite3", ".key", ".pem"}
 
 
 def _utf8():
@@ -729,10 +771,15 @@ def _say(msg):
 
 def _find_running(exe_name):
     try:
-        r = subprocess.run(["tasklist", "/FI", "IMAGENAME eq " + exe_name, "/NH"],
+        r = subprocess.run(["tasklist", "/FI", "IMAGENAME eq " + exe_name, "/NH", "/FO", "CSV"],
                            capture_output=True, text=True, timeout=10, errors="replace")
         out = (r.stdout or "") + (r.stderr or "")
-        return exe_name.lower() in out.lower()
+        low = exe_name.lower()
+        for line in out.splitlines():
+            s = line.strip().lower()
+            if s.startswith('"' + low + '"') or s.startswith(low + ","):
+                return True
+        return False
     except Exception:
         return False
 
@@ -782,6 +829,29 @@ def _inside(path: Path, root: Path) -> bool:
         return False
 
 
+def _is_link(p: Path) -> bool:
+    try:
+        return p.is_symlink() or getattr(os.path, "isjunction", lambda x: False)(str(p))
+    except Exception:
+        return False
+
+
+def _remove_link_or_dir(p: Path) -> None:
+    try:
+        if _is_link(p):
+            if p.is_symlink():
+                try:
+                    p.unlink()
+                except OSError:
+                    os.rmdir(str(p))
+            else:
+                os.rmdir(str(p))
+        elif p.is_dir():
+            shutil.rmtree(str(p), ignore_errors=True)
+    except OSError:
+        pass
+
+
 def _match_path(path, patterns):
     low = str(path).replace("\\", "/").strip("/").lower()
     for raw in patterns or []:
@@ -808,22 +878,26 @@ def _is_kept_file(rel_posix: str) -> bool:
     low = rel_posix.lower()
     if low.startswith("_internal/"):
         return False
-    return Path(rel_posix).suffix.lower() in {
-        ".ini", ".cfg", ".conf", ".json", ".yaml", ".yml", ".toml", ".env",
-        ".db", ".sqlite", ".sqlite3", ".key", ".pem",
-    }
+    return Path(rel_posix).suffix.lower() in CONFIG_EXTS
 
 
 def uninstall(args):
     _utf8()
     install_dir = Path(__file__).resolve().parent
     manifest_path = install_dir / MANIFEST_NAME
-    manifest = {}
-    if manifest_path.is_file():
-        try:
-            manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
-        except Exception:
-            manifest = {}
+    if not manifest_path.is_file():
+        _say("错误：当前目录不是安装目录（缺少 %s）：%s" % (MANIFEST_NAME, install_dir))
+        _say("请在安装目录下运行 uninstall.py；不要在安装包（安装.bat 所在目录）里直接运行")
+        return 1
+    try:
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    except Exception as exc:
+        _say("错误：安装清单损坏，无法卸载：%s" % exc)
+        return 1
+    recorded = str(manifest.get("install_dir") or "")
+    if recorded and os.path.normcase(os.path.abspath(recorded)) != os.path.normcase(os.path.abspath(str(install_dir))):
+        _say("错误：安装清单记录的安装目录与本目录不一致：%s" % recorded)
+        return 1
     if not args.no_kill:
         _kill_running(APP_EXE, allow_kill=True)
     elif _kill_running(APP_EXE, allow_kill=False):
@@ -831,13 +905,23 @@ def uninstall(args):
 
     removed = 0
     failed = 0
-    files = list(manifest.get("files", [])) + list(manifest.get("preserved_new", []))
-    for nm in ("uninstall.py", "uninstall.bat", MANIFEST_NAME):
-        if nm not in files:
-            files.append(nm)
+    files = list(manifest.get("files", []))
+    always = list(manifest.get("preserved_new", []))
+    self_files = ("uninstall.py", "uninstall.bat", MANIFEST_NAME)
     for rel in files:
-        if _is_kept_file(str(rel).replace("\\", "/")):
+        rel_norm = str(rel).replace("\\", "/")
+        if rel_norm in self_files or _is_kept_file(rel_norm):
             continue
+        p = install_dir / rel
+        if not _inside(p, install_dir):
+            continue
+        try:
+            if p.is_file() or p.is_symlink():
+                p.unlink()
+                removed += 1
+        except OSError:
+            failed += 1
+    for rel in always:
         p = install_dir / rel
         if not _inside(p, install_dir):
             continue
@@ -850,8 +934,14 @@ def uninstall(args):
 
     try:
         sm = _start_menu_dir()
-        if sm.is_dir():
-            shutil.rmtree(str(sm), ignore_errors=True)
+        for nm in (APP_NAME + ".lnk", "卸载 " + APP_NAME + ".lnk"):
+            p = sm / nm
+            if p.exists():
+                p.unlink()
+        try:
+            sm.rmdir()
+        except OSError:
+            pass
         desk = _desktop_dir() / (APP_NAME + ".lnk")
         if desk.exists():
             desk.unlink()
@@ -870,35 +960,115 @@ def uninstall(args):
     if args.purge_data:
         for n in sorted(set(list(KEEP_DIRS) + ["data", "instance"])):
             d = install_dir / n
-            if (d.is_dir() or d.is_symlink()) and _inside(d, install_dir):
-                if d.is_symlink() or getattr(os.path, "isjunction", lambda x: False)(str(d)):
+            if _inside(d, install_dir) and (d.exists() or _is_link(d)):
+                _remove_link_or_dir(d)
+                _say("已删除数据目录：%s" % d)
+        # 白名单清理：清单内文件、保留配置/数据文件、运行时联接（junction/symlink）
+        for rel in list(manifest.get("files", [])) + list(manifest.get("preserved", [])) + list(manifest.get("preserved_new", [])):
+            if str(rel).replace("\\", "/") in self_files:
+                continue
+            p = install_dir / rel
+            if _inside(p, install_dir):
+                try:
+                    if p.is_file():
+                        p.unlink()
+                except OSError:
+                    pass
+        for cur, dirs, fnames in os.walk(str(install_dir), topdown=False, followlinks=False):
+            curp = Path(cur)
+            for d in list(dirs):
+                dp = curp / d
+                if _is_link(dp):
+                    _remove_link_or_dir(dp)
+            for f in fnames:
+                fp = curp / f
+                rel = fp.relative_to(install_dir).as_posix()
+                if rel in self_files:
+                    continue
+                if _is_kept_file(rel):
                     try:
-                        os.unlink(d)
+                        fp.unlink()
                     except OSError:
                         pass
-                else:
-                    shutil.rmtree(str(d), ignore_errors=True)
-                _say("已删除数据目录：%s" % d)
-        # --purge-data 一并清掉保留的现场配置与剩余文件
-        for p in sorted([x for x in install_dir.rglob("*") if x.is_file() or x.is_symlink()],
-                        key=lambda x: len(x.parts), reverse=True):
-            if not _inside(p, install_dir):
+        # 删除空目录（联接已在上一步清理）
+        dirs_all = []
+        for cur, dirs, fnames in os.walk(str(install_dir), topdown=False, followlinks=False):
+            dirs_all.append(Path(cur))
+        for d in sorted(dirs_all, key=lambda x: len(x.parts), reverse=True):
+            if d == install_dir:
                 continue
             try:
-                p.unlink()
+                d.rmdir()
             except OSError:
                 pass
+        # 检查剩余未知文件：默认保留并提示，--force-purge 才强删
+        leftovers = []
+        for cur, dirs, fnames in os.walk(str(install_dir), topdown=False, followlinks=False):
+            curp = Path(cur)
+            for d in list(dirs):
+                if _is_link(curp / d):
+                    _remove_link_or_dir(curp / d)
+            for f in fnames:
+                fp = curp / f
+                rel = fp.relative_to(install_dir).as_posix()
+                if rel in self_files:
+                    continue
+                if _is_link(fp):
+                    _remove_link_or_dir(fp)
+                elif fp.is_file():
+                    leftovers.append(fp)
+        if leftovers and not args.force_purge:
+            names = "、".join(str(p.relative_to(install_dir)) for p in leftovers[:8])
+            _say("保留 %d 个未知文件未删除（加 --force-purge 重新运行可强制清除）：%s%s" % (
+                len(leftovers), names, "..." if len(leftovers) > 8 else ""))
+            _say("安装清单与卸载脚本已保留，可在本目录重新运行 uninstall.py --purge-data --force-purge")
+            return 1
+        if leftovers:
+            for fp in leftovers:
+                try:
+                    fp.unlink()
+                except OSError:
+                    pass
+            leftovers = []
+            for d in sorted([p for p in install_dir.rglob("*") if p.is_dir()],
+                            key=lambda x: len(x.parts), reverse=True):
+                try:
+                    d.rmdir()
+                except OSError:
+                    pass
+        for nm in self_files:
+            p = install_dir / nm
+            try:
+                if p.is_file() or p.is_symlink():
+                    p.unlink()
+            except OSError:
+                pass
+        try:
+            install_dir.rmdir()
+        except OSError:
+            pass
+        _say("卸载完成：删除 %d 个文件%s" % (removed, "，%d 个未能删除" % failed if failed else ""))
+        return 0 if failed == 0 else 1
     else:
         kept = [n for n in sorted(set(list(KEEP_DIRS) + ["data", "instance"]))
                 if (install_dir / n).is_dir()]
         if kept:
             _say("已保留数据目录：%s" % "、".join(kept))
 
-    try:
-        manifest_path.unlink()
-    except OSError:
-        pass
+    for nm in self_files:
+        p = install_dir / nm
+        try:
+            if p.is_file() or p.is_symlink():
+                p.unlink()
+        except OSError:
+            pass
     # 自删：清掉空的子目录与安装目录（数据目录保留时删不掉，属正常）
+    for cur, dirs, fnames in os.walk(str(install_dir), topdown=False, followlinks=False):
+        curp = Path(cur)
+        for d in list(dirs):
+            dp = curp / d
+            if _is_link(dp):
+                _remove_link_or_dir(dp)
     dirs = [p for p in install_dir.rglob("*") if p.is_dir()]
     for d in sorted(dirs, key=lambda x: len(x.parts), reverse=True):
         try:
@@ -916,6 +1086,7 @@ def uninstall(args):
 def main(argv=None):
     ap = argparse.ArgumentParser(description="%s 卸载程序" % APP_NAME)
     ap.add_argument("--purge-data", action="store_true", help="同时删除数据目录（默认保留）")
+    ap.add_argument("--force-purge", action="store_true", help="--purge-data 时连同无法归类的未知文件一起删除（谨慎）")
     ap.add_argument("--no-kill", action="store_true", help="不自动关闭正在运行的程序")
     args = ap.parse_args(argv)
     try:
