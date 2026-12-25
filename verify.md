@@ -111,3 +111,11 @@ python src\packer_cli.py build samples\dynamic_pkg --mode onedir --ui console --
 3. 默认安装创建快捷方式与 HKCU 卸载项；`uninstall.exe --silent` 默认保留数据/配置；`uninstall.exe --silent --purge-data` 后目录清空（卸载器自删）
 4. Setup.exe 无参数出现安装窗口；uninstall.exe 出现卸载窗口
 5. GUI「安装选项…」弹窗可勾选生成独立安装程序，配置透传正确
+
+## 14. PowerShell 选目录安装脚本（v1.9.0）
+
+1. `--installer-script` 打包 `samples\dynamic_pkg`：输出 `<out>\dyn-安装\`（安装.bat、install.ps1、卸载.bat、uninstall.ps1、使用说明.txt、payload\）；install.ps1 为 UTF-8 BOM
+2. 无 Python PATH 下 `powershell -NoProfile -STA -ExecutionPolicy Bypass -File install.ps1 -Dir <inst> -NoShortcut -NoLaunch` 安装成功、应用可运行；升级保留 uploads 与修改的 message.txt(.new) 与备份 zip
+3. 默认安装创建开始菜单/桌面快捷方式与 HKCU 卸载项；`卸载.bat -Silent` 默认保留数据并清理；`uninstall.ps1 -Silent -PurgeData`（或 bat）后安装目录删除
+4. 无参数运行 install.ps1/安装.bat 出现系统「浏览文件夹」窗口
+5. GUI「安装选项…」勾选 PowerShell 选目录安装脚本后 `_collect_config().installer_script == True`

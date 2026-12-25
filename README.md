@@ -7,7 +7,7 @@
 - 打包器本体**只用标准库**，源码零依赖直接跑
 - 打包后的 exe 不依赖目标机器的 Python
 
-当前版本 **v1.8.0**：新增**独立图形安装程序**（GUI「安装选项…」勾选 / CLI `--installer-exe`）：PyPacker 在本机直接用所选 Python+PyInstaller 把 Tkinter 安装向导与卸载器冻成单个 `<名称>-Setup.exe`（内嵌 payload 与 Uninstall.exe），目标机**无需 Python**，支持选安装目录/快捷方式/备份/进度/完成页与静默安装；v1.7.5 支持 PyInstaller / Nuitka 双打包引擎，提供 Tkinter GUI 与命令行；内置全量依赖收集、动态导入补全、录制依赖、打包后自检、运行时崩溃日志、数据目录外置与 Web 服务单实例保护；支持用打包后的 exe 内置 Python 直接运行包内 `.py` 工具；支持生成纯 Python 一键安装包（不改业务代码，升级保留数据与配置），并可自定义安装默认目录、额外保留目录与额外保留文件/通配；v1.7.2 修复安装/卸载安全与边界问题（卸载归属校验、--purge-data 联接清理与未知文件 --force-purge、安装目录保护与 --force-dir、参数前置校验等）；v1.7.3 复查收尾（卸载失败保留清单可重试、其他应用目录保护、purge 未知文件/联接剪枝、`_internal/*` 拒绝、GUI 窄屏修复）；v1.7.4 支持长路径（>260 字符）安装包/复制（`\\?\` 前缀）并扩展外置数据目录识别（backups/attachments + 顶层 json）；v1.7.5 窗口程序（GUI）不再被自动单实例服务互斥弹窗拦截，关闭到托盘后再次双击图标可由应用自身唤醒已有窗口（控制台服务仍互斥，`PYPACKER_SERVICE_MUTEX=1` 可强制）。
+当前版本 **v1.9.0**：新增**PowerShell 选目录安装脚本**（GUI 安装选项勾选 / CLI `--installer-script`）：纯文本 `安装.bat + install.ps1 + 卸载.bat + uninstall.ps1 + payload\`，双击弹出 Windows 文件夹选择框选安装目录，目标机无需 Python、无额外 Setup.exe 壳（低误报，推荐首选）；v1.8.0 新增**独立图形安装程序**新增**独立图形安装程序**（GUI「安装选项…」勾选 / CLI `--installer-exe`）：PyPacker 在本机直接用所选 Python+PyInstaller 把 Tkinter 安装向导与卸载器冻成单个 `<名称>-Setup.exe`（内嵌 payload 与 Uninstall.exe），目标机**无需 Python**，支持选安装目录/快捷方式/备份/进度/完成页与静默安装；v1.7.5 支持 PyInstaller / Nuitka 双打包引擎，提供 Tkinter GUI 与命令行；内置全量依赖收集、动态导入补全、录制依赖、打包后自检、运行时崩溃日志、数据目录外置与 Web 服务单实例保护；支持用打包后的 exe 内置 Python 直接运行包内 `.py` 工具；支持生成纯 Python 一键安装包（不改业务代码，升级保留数据与配置），并可自定义安装默认目录、额外保留目录与额外保留文件/通配；v1.7.2 修复安装/卸载安全与边界问题（卸载归属校验、--purge-data 联接清理与未知文件 --force-purge、安装目录保护与 --force-dir、参数前置校验等）；v1.7.3 复查收尾（卸载失败保留清单可重试、其他应用目录保护、purge 未知文件/联接剪枝、`_internal/*` 拒绝、GUI 窄屏修复）；v1.7.4 支持长路径（>260 字符）安装包/复制（`\\?\` 前缀）并扩展外置数据目录识别（backups/attachments + 顶层 json）；v1.7.5 窗口程序（GUI）不再被自动单实例服务互斥弹窗拦截，关闭到托盘后再次双击图标可由应用自身唤醒已有窗口（控制台服务仍互斥，`PYPACKER_SERVICE_MUTEX=1` 可强制）。
 
 历史要点：
 - v1.5.3：高级选项可选「字符串动态扫描（仅带点/任意词/关闭）」与「自动裁剪未用可选子模块」
@@ -42,6 +42,7 @@
 18. [网站附带 .py 工具使用教程](#18-网站附带-py-工具使用教程)
 19. [一键安装程序（纯 Python 版）](#19-一键安装程序纯-python-版)
 20. [独立安装程序 Setup.exe（目标机无需 Python）](#20-独立安装程序-setupexe目标机无需-python)
+21. [PowerShell 选目录安装脚本（纯文本，推荐低误报）](#21-powershell-选目录安装脚本纯文本推荐低误报)
 
 ---
 
@@ -187,7 +188,7 @@ cd D:\deploy\my-web-app\_internal
 | **无复制时重定向配置** | 空 | `nocopy` 模式额外指定要重定向读写的配置文件（逗号分隔，可用 `*` 通配）；留空自动识别 json/ini/cfg/conf/yaml/yml/toml |
 | **字符串动态扫描** | 仅带点（标准） | 见第 5 节：`仅带点（标准）` / `任意词（放宽，最大宽松）` / `关闭（严格）` |
 | **打包引擎** | PyInstaller（默认） | `PyInstaller（默认）` 或 `Nuitka（本机小工具，需 C 编译器）`。Nuitka 适合本机小工具（启动较快、源码编译保护），不支持数据文件处理/外置数据目录/hook 目录/额外 runtime hook；Web 服务、大库项目继续用 PyInstaller（详见第 17 节） |
-| **安装程序选项**（「安装选项…」弹窗） | 空 | 「产物形态」旁点「安装选项…」打开弹窗，可勾选「同时生成独立安装程序 Setup.exe（目标机无需 Python）」，并配置安装默认目录、安装保留目录、安装保留文件/通配；详见第 19.4、20 节 |
+| **安装程序选项**（「安装选项…」弹窗） | 空 | 「产物形态」旁点「安装选项…」打开弹窗，可勾选「同时生成独立安装程序 Setup.exe（目标机无需 Python）」或「同时生成 PowerShell 选目录安装脚本（纯文本，推荐低误报）」，并配置安装默认目录、安装保留目录、安装保留文件/通配；详见第 19.4、20、21 节 |
 
 > 多个输入框都支持中文顿号、英文逗号分隔（`split` 同时识别 `,` 和 `、`）。
 
@@ -311,6 +312,7 @@ python src\packer_cli.py clear-record <项目目录>   清除录制记录
 | `--engine pyinstaller\|nuitka` | 打包引擎：`pyinstaller`（默认）/ `nuitka`（本机小工具，需要 C 编译器；Nuitka 会自动使用/下载 MinGW64） |
 | `--installer` | 打包成功后同时生成纯 Python 一键安装包目录 `<输出>/<名称>-installer/`（安装.bat + install.py + uninstall.py + payload；不改业务代码，保留 data 与现场配置） |
 | `--installer-exe` | 打包成功后生成独立图形安装程序 `<输出>/<名称>-Setup.exe`（Tkinter 安装向导 + 内嵌 payload 与 Uninstall.exe，目标机无需 Python） |
+| `--installer-script` | 打包成功后生成 PowerShell 选目录安装脚本目录 `<输出>/<名称>-安装/`（纯文本 `安装.bat/install.ps1/卸载.bat/uninstall.ps1/payload\`，目标机无需 Python、无额外 exe 安装壳） |
 | `--installer-keep-dirs` | 安装包额外保留目录，逗号分隔（相对于安装目录，如 `uploads,logs,agent/config`；自动包含 `data`/`instance`/外置数据目录） |
 | `--installer-keep-files` | 安装包额外保留文件/通配，逗号分隔（如 `_internal/src/config.py,*.ini,data/*.db`；留空用内置规则） |
 | `--installer-default-dir` | 安装程序默认安装目录（如 `D:\Apps\my-web`；留空按用户 `%LOCALAPPDATA%\Programs\<名称>`） |
@@ -577,6 +579,7 @@ PyPacker/
 │   ├── packer_gui.py         Tkinter 图形界面
 │   ├── packer_installer.py   纯 Python 一键安装包生成（install.py/uninstall.py 模板、payload 收集）
 │   ├── packer_setup.py       独立 Setup.exe/Uninstall.exe 生成（Tkinter 向导/卸载器模板 + PyInstaller 冻结）
+│   ├── packer_script_installer.py  PowerShell 选目录安装脚本生成（install.ps1/uninstall.ps1/安装.bat 等模板）
 │   └── runtime_hook_pypacker.py  注入目标 exe 的运行时钩子模板
 ├── samples/
 │   ├── hello_cli/            控制台最小样例
@@ -616,7 +619,8 @@ PyPacker/
 | 打包引擎默认值/选项 | src/packer_gui.py、src/packer_cli.py、src/packer_core.py | `var_engine`、`--engine`、`BuildConfig.engine` |
 | 安装程序生成/安装脚本模板 | src/packer_installer.py、src/packer_core.py | `make_installer()`、`INSTALL_PY_TEMPLATE`、`UNINSTALL_PY_TEMPLATE`、`BuildConfig.make_installer` |
 | 独立 Setup.exe/Uninstall.exe 生成 | src/packer_setup.py、src/packer_core.py | `make_installer_exe()`、`SETUP_EXE_TEMPLATE`、`UNINSTALL_EXE_TEMPLATE`、`BuildConfig.installer_exe` |
-| GUI 安装程序勾选/CLI 参数 | src/packer_gui.py、src/packer_cli.py | `var_make_installer`、`var_installer_exe`、`--installer`、`--installer-exe`、`--installer-keep-dirs`、`--installer-keep-files`、`--installer-default-dir` |
+| PowerShell 选目录安装脚本 | src/packer_script_installer.py、src/packer_core.py | `make_script_installer()`、`INSTALL_PS1_TEMPLATE`、`UNINSTALL_PS1_TEMPLATE`、`BuildConfig.installer_script` |
+| GUI 安装程序勾选/CLI 参数 | src/packer_gui.py、src/packer_cli.py | `var_make_installer`、`var_installer_exe`、`var_installer_script`、`--installer`、`--installer-exe`、`--installer-script`、`--installer-keep-dirs`、`--installer-keep-files`、`--installer-default-dir` |
 | warn 补全的过滤规则/上限 | src/packer_core.py | `WEAK_WARN_FLAGS`、`PY2_NAME_RE`、`import_check_many()`、`candidates[:limit]` |
 | 自检超时自动放宽公式 | src/packer_core.py | `build()` 里 `eff_timeout = max(...)` |
 | 无害警告归类表 | src/packer_core.py | `_summarize_pyi_warnings()` |
@@ -1008,4 +1012,72 @@ Setup.exe 命令行参数：`--silent`、`--dir <目录>`、`--no-shortcut`、`-
 - 应用为窗口程序时安装完成后自动启动不带控制台；控制台服务程序会新开控制台窗口
 - 卸载默认保留数据与现场配置；彻底删除请勾选删除数据或 `--silent --purge-data`（未知文件加 `--force-purge`）
 - 第 19 节的纯 Python 安装包目录仍保留；推荐无 Python 目标机用本节 Setup.exe
+
+## 21. PowerShell 选目录安装脚本（纯文本，推荐低误报）
+
+v1.9.0 起新增的轻量安装方式：**只需要让用户在文件夹窗口里选安装目录**，不需要 Setup.exe/Tkinter 安装向导，也不额外生成任何 exe 安装壳。全部安装/卸载逻辑是 Windows 自带的 PowerShell 文本脚本，目标机不需要 Python，安全软件不会把“安装器 exe 壳”当可疑自解压程序（仍取决于安全软件对 PowerShell 脚本的策略）。
+
+### 21.1 生成方式
+
+- GUI：点「产物形态」旁 **安装选项…**，勾选 **同时生成 PowerShell 选目录安装脚本（纯文本，推荐低误报）**
+- CLI：加 `--installer-script`
+  ```bat
+  python src\packer_cli.py build D:\你的项目 --mode onedir --ui console --name my-web --installer-script
+  ```
+- 可同时使用 `--installer-keep-dirs / --installer-keep-files / --installer-default-dir`（保留规则同样生效）
+- 输出：`<输出目录>\<名称>-安装\`
+  ```
+  <名称>-安装\
+  ├── 安装.bat          双击打开文件夹选择框并安装
+  ├── install.ps1       PowerShell 安装脚本（UTF-8 BOM，兼容 Windows PowerShell 5.1）
+  ├── 卸载.bat          双击卸载
+  ├── uninstall.ps1     PowerShell 卸载脚本
+  ├── 使用说明.txt
+  └── payload\          应用 exe + _internal（不含 data）
+  ```
+- 生成很快（只复制 payload + 写文本脚本），不调用 PyInstaller；代码包里仍是纯文本源码。
+
+### 21.2 使用
+
+双击 `安装.bat`：
+
+1. 弹出 Windows 标准文件夹选择框（`FolderBrowserDialog`），默认目录/上次安装目录已预填，可浏览任意文件夹
+2. 选定后复制 `payload` 到目标目录：
+   - 已有 `data\` 等保留目录不覆盖；已有 `_internal\src\config.py`、exe 旁配置/数据库/密钥等保留，新默认另存 `.new`
+   - 写入 `.pypacker_install.json`
+   - 创建开始菜单/桌面快捷方式（`安装选项`里可关）和 HKCU 卸载项（UninstallString 调用 PowerShell 卸载脚本）
+   - 完成后可自动启动程序
+3. 升级：再次运行新版 `安装.bat` 选择同一目录即可，自动按升级保留数据/配置；勾选/参数 `-BackupData` 可备份数据目录
+
+支持命令行参数（便于测试/静默部署）：
+
+```bat
+安装.bat -Dir "D:\Apps\my-web" -NoShortcut -NoLaunch
+安装.bat -Dir "D:\Apps\my-web" -BackupData -NoLaunch
+
+:: 等价直接调 PowerShell：
+powershell -NoProfile -STA -ExecutionPolicy Bypass -File install.ps1 -Dir "D:\Apps\my-web" -NoShortcut -NoLaunch
+```
+
+卸载：
+
+```bat
+:: 双击 卸载.bat（弹窗：是=删除数据，否=保留数据，取消=退出）
+:: 静默：
+powershell -NoProfile -STA -ExecutionPolicy Bypass -File uninstall.ps1 -Silent
+powershell -NoProfile -STA -ExecutionPolicy Bypass -File uninstall.ps1 -Silent -PurgeData
+powershell -NoProfile -STA -ExecutionPolicy Bypass -File uninstall.ps1 -Silent -PurgeData -ForcePurge
+```
+
+- 默认保留 `data\` 与现场配置；卸载默认删除程序文件、快捷方式、HKCU 卸载项与卸载脚本（脚本自身尽量清理）
+- 有无法归类的未知文件时保留并提示，`-ForcePurge` 才强删
+- 不自动 `taskkill` 正在运行的程序：检测到程序在运行会提示先关闭，避免可疑行为
+
+### 21.3 注意与限制
+
+- 目标机需要 Windows PowerShell 5.1（Win10/11、Server 2016 自带）；如果安全策略禁止执行 PowerShell 脚本（如禁止 `-ExecutionPolicy Bypass`、脚本审计拦截），需要 IT 放行，或退化为纯 `.bat` 手动输入目录
+- 脚本是纯文本、无 exe 壳，通常比 PyInstaller Setup.exe 误报低；但仍建议先用 hello 样例在安全软件上测试一次
+- 不需要管理员权限；默认安装到可写目录；`.bat` 会 `chcp 65001`，`.ps1` 带 UTF-8 BOM 以兼容 PowerShell 5.1 中文
+- 与第 19/20 节可组合生成（同一输出目录下分别生成 `-installer\`、`-Setup.exe`、`-安装\`）
+- 推荐无 Python 目标机优先用本节方式；需要单个 Setup.exe 安装向导时再用第 20 节
 

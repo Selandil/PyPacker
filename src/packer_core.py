@@ -111,6 +111,7 @@ class BuildConfig:
     engine: str = "pyinstaller"       # pyinstaller / nuitka
     make_installer: bool = False      # 同时生成纯 Python 一键安装包目录
     installer_exe: bool = False       # 同时生成独立 Setup.exe（Tkinter 向导 + Uninstall.exe，目标机无需 Python）
+    installer_script: bool = False    # 同时生成 PowerShell 选目录安装脚本目录（纯文本，目标机无需 Python）
     installer_keep_dirs: list[str] = field(default_factory=list)   # 安装/升级时额外保留的目录（相对安装目录）
     installer_keep_files: list[str] = field(default_factory=list)  # 安装/升级时额外保留的文件/通配
     installer_default_dir: str = ""   # 安装程序默认安装目录；空=按用户 %LOCALAPPDATA%\Programs\<名称>
@@ -122,6 +123,7 @@ class BuildResult:
     engine: str = "pyinstaller"
     installer_dir: str = ""
     installer_exe_path: str = ""
+    installer_script_dir: str = ""
     exe_path: str = ""
     output_dir: str = ""
     log_path: str = ""
@@ -2469,6 +2471,49 @@ def build(cfg: BuildConfig, on_log=None, cancel_event=None) -> BuildResult:
             else:
                 logger.log("自检未通过，跳过独立安装程序生成")
 
+        # 可选：生成 PowerShell 选目录安装脚本（纯文本，目标机无需 Python，无额外 exe 安装壳）
+        if cfg.installer_script:
+            if result.ok:
+                _check_cancel()
+                logger.log("生成 PowerShell 选目录安装脚本…")
+                try:
+                    from packer_script_installer import make_script_installer
+                    try:
+                        script_dir = make_script_installer(
+                            app_name=name,
+                            app_version=cfg.version.strip() or "1.0.0",
+                            author=cfg.author.strip(),
+                            onefile=cfg.onefile,
+                            engine=engine,
+                            out_dir=out_dir,
+                            exe_path=exe_path,
+                            work=work,
+                            redirect_dirs=redirect_dirs,
+                            windowed=cfg.windowed,
+                            keep_dirs=list(cfg.installer_keep_dirs),
+                            keep_files=list(cfg.installer_keep_files),
+                            default_install_dir=cfg.installer_default_dir.strip(),
+                            logger=logger,
+                            cancel_event=cancel_event,
+                        )
+                    except InstallerCancelled:
+                        shutil.rmtree(str(out_dir / (name + "-安装.tmp")), ignore_errors=True)
+                        raise BuildCancelled("已取消打包")
+                    result.installer_script_dir = str(script_dir)
+                    logger.log("安装脚本已生成：%s" % script_dir)
+                except BuildCancelled:
+                    raise
+                except Exception as exc:  # noqa: BLE001
+                    shutil.rmtree(str(out_dir / (name + "-安装.tmp")), ignore_errors=True)
+                    if work is not None:
+                        shutil.rmtree(str(work), ignore_errors=True)
+                        result.work_dir = ""
+                    result.ok = False
+                    result.error = "打包成功但生成安装脚本失败：%s" % exc
+                    logger.log("生成安装脚本失败：%s" % exc)
+            else:
+                logger.log("自检未通过，跳过安装脚本生成")
+
         # 完成：结论与报告一并写入构建日志
         result.duration = time.time() - started
         log_path = out_dir / (name + ".build.log")
@@ -2546,6 +2591,8 @@ def format_report(result: BuildResult) -> str:
         lines.append("安装程序：%s" % result.installer_dir)
     if result.installer_exe_path:
         lines.append("独立安装程序：%s" % result.installer_exe_path)
+    if result.installer_script_dir:
+        lines.append("安装脚本：%s" % result.installer_script_dir)
     if result.size_bytes:
         mb = result.size_bytes / 1024 / 1024
         lines.append("体积：%.1f MB" % mb)
