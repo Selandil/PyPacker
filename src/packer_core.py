@@ -1025,7 +1025,7 @@ def _ensure_pyinstaller(py: str, cfg: BuildConfig, logger: BuildLogger, cancel_e
                 cancel_event=cancel_event, extra_env=_py_env_extra(py))
     ver = _pyinstaller_version(py)
     if not ver:
-        raise BuildError("安装 PyInstaller 后仍无法导入，请检查内网 pip 镜像配置")
+        raise BuildError("安装 PyInstaller 后仍无法导入，请检查 pip 镜像配置")
     logger.log("PyInstaller 版本：%s" % ver)
     return ver
 
