@@ -103,3 +103,11 @@ python src\packer_cli.py build samples\dynamic_pkg --mode onedir --ui console --
 2. 控制台 Web 服务（`--ui console` + 外置数据目录）重复启动仍被单实例互斥拦截
 3. 启动窗口程序前设 `PYPACKER_SERVICE_MUTEX=1` → 重复启动重新被互斥拦截
 4. README 第 13 节环境变量表与 FAQ Q13.7 已说明该行为与开关
+
+## 13. 独立安装程序 Setup.exe（v1.8.0）
+
+1. `--installer-exe` 打包 `samples\dynamic_pkg`：生成 `<out>\dyn-Setup.exe`，日志含 payload 压缩、冻结卸载程序、冻结安装向导、独立安装程序已生成
+2. 无 Python PATH 下 `dyn-Setup.exe --silent --dir <inst> --no-shortcut --no-launch` 安装成功、应用可运行；升级保留 data 与修改的保留文件（生成 `.new`）与备份 zip
+3. 默认安装创建快捷方式与 HKCU 卸载项；`uninstall.exe --silent` 默认保留数据/配置；`uninstall.exe --silent --purge-data` 后目录清空（卸载器自删）
+4. Setup.exe 无参数出现安装窗口；uninstall.exe 出现卸载窗口
+5. GUI「安装选项…」弹窗可勾选生成独立安装程序，配置透传正确

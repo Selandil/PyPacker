@@ -7,7 +7,7 @@
 - 打包器本体**只用标准库**，源码零依赖直接跑
 - 打包后的 exe 不依赖目标机器的 Python
 
-当前版本 **v1.7.5**：支持 PyInstaller / Nuitka 双打包引擎，提供 Tkinter GUI 与命令行；内置全量依赖收集、动态导入补全、录制依赖、打包后自检、运行时崩溃日志、数据目录外置与 Web 服务单实例保护；支持用打包后的 exe 内置 Python 直接运行包内 `.py` 工具；支持生成纯 Python 一键安装包（不改业务代码，升级保留数据与配置），并可自定义安装默认目录、额外保留目录与额外保留文件/通配；v1.7.2 修复安装/卸载安全与边界问题（卸载归属校验、--purge-data 联接清理与未知文件 --force-purge、安装目录保护与 --force-dir、参数前置校验等）；v1.7.3 复查收尾（卸载失败保留清单可重试、其他应用目录保护、purge 未知文件/联接剪枝、`_internal/*` 拒绝、GUI 窄屏修复）；v1.7.4 支持长路径（>260 字符）安装包/复制（`\\?\` 前缀）并扩展外置数据目录识别（backups/attachments + 顶层 json）；v1.7.5 窗口程序（GUI）不再被自动单实例服务互斥弹窗拦截，关闭到托盘后再次双击图标可由应用自身唤醒已有窗口（控制台服务仍互斥，`PYPACKER_SERVICE_MUTEX=1` 可强制）。
+当前版本 **v1.8.0**：新增**独立图形安装程序**（GUI「安装选项…」勾选 / CLI `--installer-exe`）：PyPacker 在本机直接用所选 Python+PyInstaller 把 Tkinter 安装向导与卸载器冻成单个 `<名称>-Setup.exe`（内嵌 payload 与 Uninstall.exe），目标机**无需 Python**，支持选安装目录/快捷方式/备份/进度/完成页与静默安装；v1.7.5 支持 PyInstaller / Nuitka 双打包引擎，提供 Tkinter GUI 与命令行；内置全量依赖收集、动态导入补全、录制依赖、打包后自检、运行时崩溃日志、数据目录外置与 Web 服务单实例保护；支持用打包后的 exe 内置 Python 直接运行包内 `.py` 工具；支持生成纯 Python 一键安装包（不改业务代码，升级保留数据与配置），并可自定义安装默认目录、额外保留目录与额外保留文件/通配；v1.7.2 修复安装/卸载安全与边界问题（卸载归属校验、--purge-data 联接清理与未知文件 --force-purge、安装目录保护与 --force-dir、参数前置校验等）；v1.7.3 复查收尾（卸载失败保留清单可重试、其他应用目录保护、purge 未知文件/联接剪枝、`_internal/*` 拒绝、GUI 窄屏修复）；v1.7.4 支持长路径（>260 字符）安装包/复制（`\\?\` 前缀）并扩展外置数据目录识别（backups/attachments + 顶层 json）；v1.7.5 窗口程序（GUI）不再被自动单实例服务互斥弹窗拦截，关闭到托盘后再次双击图标可由应用自身唤醒已有窗口（控制台服务仍互斥，`PYPACKER_SERVICE_MUTEX=1` 可强制）。
 
 历史要点：
 - v1.5.3：高级选项可选「字符串动态扫描（仅带点/任意词/关闭）」与「自动裁剪未用可选子模块」
@@ -41,6 +41,7 @@
 17. [Nuitka 打包引擎（本机小工具）](#17-nuitka-打包引擎本机小工具)
 18. [网站附带 .py 工具使用教程](#18-网站附带-py-工具使用教程)
 19. [一键安装程序（纯 Python 版）](#19-一键安装程序纯-python-版)
+20. [独立安装程序 Setup.exe（目标机无需 Python）](#20-独立安装程序-setupexe目标机无需-python)
 
 ---
 
@@ -186,7 +187,7 @@ cd D:\deploy\my-web-app\_internal
 | **无复制时重定向配置** | 空 | `nocopy` 模式额外指定要重定向读写的配置文件（逗号分隔，可用 `*` 通配）；留空自动识别 json/ini/cfg/conf/yaml/yml/toml |
 | **字符串动态扫描** | 仅带点（标准） | 见第 5 节：`仅带点（标准）` / `任意词（放宽，最大宽松）` / `关闭（严格）` |
 | **打包引擎** | PyInstaller（默认） | `PyInstaller（默认）` 或 `Nuitka（本机小工具，需 C 编译器）`。Nuitka 适合本机小工具（启动较快、源码编译保护），不支持数据文件处理/外置数据目录/hook 目录/额外 runtime hook；Web 服务、大库项目继续用 PyInstaller（详见第 17 节） |
-| **安装程序选项**（「安装选项…」弹窗） | 空 | 「产物形态」旁点「安装选项…」打开弹窗，配置安装默认目录（绝对路径，留空按用户）、安装保留目录、安装保留文件/通配；详见第 19.4 节 |
+| **安装程序选项**（「安装选项…」弹窗） | 空 | 「产物形态」旁点「安装选项…」打开弹窗，可勾选「同时生成独立安装程序 Setup.exe（目标机无需 Python）」，并配置安装默认目录、安装保留目录、安装保留文件/通配；详见第 19.4、20 节 |
 
 > 多个输入框都支持中文顿号、英文逗号分隔（`split` 同时识别 `,` 和 `、`）。
 
@@ -309,6 +310,7 @@ python src\packer_cli.py clear-record <项目目录>   清除录制记录
 | `--scan-strings off\|dotted\|any` | 字符串动态扫描：`dotted` 仅带点（默认）/ `any` 最大宽松 / `off` 严格 |
 | `--engine pyinstaller\|nuitka` | 打包引擎：`pyinstaller`（默认）/ `nuitka`（本机小工具，需要 C 编译器；Nuitka 会自动使用/下载 MinGW64） |
 | `--installer` | 打包成功后同时生成纯 Python 一键安装包目录 `<输出>/<名称>-installer/`（安装.bat + install.py + uninstall.py + payload；不改业务代码，保留 data 与现场配置） |
+| `--installer-exe` | 打包成功后生成独立图形安装程序 `<输出>/<名称>-Setup.exe`（Tkinter 安装向导 + 内嵌 payload 与 Uninstall.exe，目标机无需 Python） |
 | `--installer-keep-dirs` | 安装包额外保留目录，逗号分隔（相对于安装目录，如 `uploads,logs,agent/config`；自动包含 `data`/`instance`/外置数据目录） |
 | `--installer-keep-files` | 安装包额外保留文件/通配，逗号分隔（如 `_internal/src/config.py,*.ini,data/*.db`；留空用内置规则） |
 | `--installer-default-dir` | 安装程序默认安装目录（如 `D:\Apps\my-web`；留空按用户 `%LOCALAPPDATA%\Programs\<名称>`） |
@@ -574,6 +576,7 @@ PyPacker/
 │   ├── packer_cli.py         命令行（build / record / env / clear-record）
 │   ├── packer_gui.py         Tkinter 图形界面
 │   ├── packer_installer.py   纯 Python 一键安装包生成（install.py/uninstall.py 模板、payload 收集）
+│   ├── packer_setup.py       独立 Setup.exe/Uninstall.exe 生成（Tkinter 向导/卸载器模板 + PyInstaller 冻结）
 │   └── runtime_hook_pypacker.py  注入目标 exe 的运行时钩子模板
 ├── samples/
 │   ├── hello_cli/            控制台最小样例
@@ -612,7 +615,8 @@ PyPacker/
 | Nuitka 引擎参数/入口前导代码注入 | src/packer_core.py | `_build_nuitka()`、`_nuitka_preamble()`、`_inject_python_preamble()`、`_prepare_nuitka_data()`、`_copy_nuitka_output()` |
 | 打包引擎默认值/选项 | src/packer_gui.py、src/packer_cli.py、src/packer_core.py | `var_engine`、`--engine`、`BuildConfig.engine` |
 | 安装程序生成/安装脚本模板 | src/packer_installer.py、src/packer_core.py | `make_installer()`、`INSTALL_PY_TEMPLATE`、`UNINSTALL_PY_TEMPLATE`、`BuildConfig.make_installer` |
-| GUI 安装程序勾选/CLI 参数 | src/packer_gui.py、src/packer_cli.py | `var_make_installer`、`--installer`、`--installer-keep-dirs`、`--installer-keep-files`、`--installer-default-dir` |
+| 独立 Setup.exe/Uninstall.exe 生成 | src/packer_setup.py、src/packer_core.py | `make_installer_exe()`、`SETUP_EXE_TEMPLATE`、`UNINSTALL_EXE_TEMPLATE`、`BuildConfig.installer_exe` |
+| GUI 安装程序勾选/CLI 参数 | src/packer_gui.py、src/packer_cli.py | `var_make_installer`、`var_installer_exe`、`--installer`、`--installer-exe`、`--installer-keep-dirs`、`--installer-keep-files`、`--installer-default-dir` |
 | warn 补全的过滤规则/上限 | src/packer_core.py | `WEAK_WARN_FLAGS`、`PY2_NAME_RE`、`import_check_many()`、`candidates[:limit]` |
 | 自检超时自动放宽公式 | src/packer_core.py | `build()` 里 `eff_timeout = max(...)` |
 | 无害警告归类表 | src/packer_core.py | `_summarize_pyi_warnings()` |
@@ -940,4 +944,68 @@ cd /d D:\Apps\my-web\_internal
 - Nuitka 引擎也支持生成安装包，但 Nuitka 本身不支持外置数据目录/数据文件处理，Web 类项目请用 PyInstaller。
 - `--force-dir` 只用于确认目标目录可安全使用；`--force-purge` 会删除安装目录内无法归类的文件，务必确认目录没有其他程序文件。
 - `uninstall.py` 只在安装目录（存在 `.pypacker_install.json` 且记录路径一致）生效；在安装包目录或复制到别处直接运行会被拒绝。
+
+## 20. 独立安装程序 Setup.exe（目标机无需 Python）
+
+v1.8.0 起，PyPacker 可以把安装向导和卸载器也用本机的 Python+PyInstaller 冻成单个 exe，适合**代码文本送进内网、目标机没有 Python** 的场景：整个过程不需要 Inno Setup/NSIS 等外部安装工具，交付的仍是纯文本源码；`Setup.exe` 在内网打包机上生成。
+
+### 20.1 生成方式
+
+- GUI：点「产物形态」旁 **安装选项…**，勾选 **同时生成独立安装程序 Setup.exe（目标机无需 Python）**，然后正常打包
+- CLI：加 `--installer-exe`
+  ```bat
+  python src\packer_cli.py build D:\你的网站 --entry src\serve.py --mode onedir --ui console --name my-web --installer-exe
+  ```
+- 可同时加 `--installer`（同时生成纯 Python 安装包目录）与 `--installer-keep-dirs / --installer-keep-files / --installer-default-dir`（保护规则对 Setup.exe 同样生效）
+- 输出：`<输出目录>\<名称>-Setup.exe` 单个文件；报告里显示「独立安装程序：…」
+- 构建机要求：所选 Python 有 Tkinter 与 PyInstaller（PyInstaller 现有逻辑会确保/从 pip 镜像安装；Nuitka 引擎下也会额外确保 PyInstaller 用于冻结安装器）；目标机不需要任何 Python 环境
+- 构建会额外花约 10~30 秒（先冻结 `Uninstall.exe`，再把 `payload.zip` 与它一起冻结进 `Setup.exe`）
+
+### 20.2 安装向导（双击 Setup.exe）
+
+- 欢迎/应用名/版本显示
+- **安装目录**：默认 `%LOCALAPPDATA%\Programs\<名称>` 或打包时配置的默认目录；可输入或点「浏览…」选择任意文件夹；检测到已有安装会带出上次安装目录（读 HKCU 卸载项）并提示升级保留数据
+- 选项：创建开始菜单和桌面快捷方式、安装完成后启动程序、升级前备份已有数据目录
+- 进度条 + 当前文件状态（后台线程复制，不卡界面）
+- 完成页：启动程序 / 打开安装目录 / 完成
+- 目标目录保护：不能是 Setup.exe 所在目录或其上级；目标目录已有其他应用或非空且不是已有安装时弹窗二次确认；取消则不改动
+- 数据/配置保护规则与第 19 节一致：payload 不含 `data\`；已有 `_internal\src\config.py`、exe 旁配置/数据库/密钥等保留，新默认另存 `.new`；`--installer-keep-dirs/keep-files` 参数同样生效
+- 安装后目录包含：应用 exe、`_internal\`、`data\`（如已有则保留）、`uninstall.exe`、`.pypacker_install.json`；快捷方式与 HKCU 卸载项（UninstallString 指向 `uninstall.exe`）
+
+### 20.3 卸载程序 Uninstall.exe
+
+- 独立 exe，随安装写入安装目录，**不需要 Python**；Windows「设置 → 应用」卸载项直接指向它
+- 窗口显示应用名/版本/安装路径；默认**保留** `data\` 与现场配置，只删程序文件、自己创建的快捷方式、HKCU 卸载项
+- 可勾选「同时删除数据目录与现场配置（不可恢复）」；有无法归类的未知文件时保留并提示，可运行 `uninstall.exe --silent --purge-data --force-purge` 强制清除
+- 校验安装清单存在且 `install_dir` 一致，防止在错误目录运行；运行中的 exe 会先尝试关闭，自身删除通过退出后延时命令完成
+
+### 20.4 静默/命令行模式（便于测试与批量部署）
+
+```bat
+:: 静默安装（不打开窗口）
+my-web-Setup.exe --silent --dir D:\Apps\my-web --no-shortcut --no-launch
+
+:: 升级并备份数据
+my-web-Setup.exe --silent --dir D:\Apps\my-web --backup-data --no-launch
+
+:: 允许安装到非空/其他应用目录（谨慎）
+my-web-Setup.exe --silent --dir D:\Apps\my-web --force-dir --no-launch
+
+:: 静默卸载
+D:\Apps\my-web\uninstall.exe --silent
+
+:: 静默卸载并删除数据（未知文件需加 --force-purge）
+D:\Apps\my-web\uninstall.exe --silent --purge-data --force-purge
+```
+
+Setup.exe 命令行参数：`--silent`、`--dir <目录>`、`--no-shortcut`、`--no-launch`、`--backup-data`、`--force-dir`；传入 `--dir` 或 `--silent` 时按命令行模式执行，无参数时打开图形向导。
+
+### 20.5 注意与限制
+
+- 仅支持 Windows；Setup.exe 与 Uninstall.exe 由 PyInstaller onefile 冻结，首次启动会先解压自身到临时目录（约几秒），体积 = Tkinter 运行时 + 压缩后的 payload（通常比应用目录小，如 23.7MB 目录应用约 32MB Setup.exe）
+- 构建机需要 Tkinter（标准 Python 3.12 自带）和 PyInstaller；目标机不需要 Python，也不需要管理员权限（默认按用户安装到可写目录）
+- 安装目录选到只读位置（如 `Program Files`）时普通用户运行可能写不了 `data\`，请装到可写目录或给数据目录授权
+- 应用为窗口程序时安装完成后自动启动不带控制台；控制台服务程序会新开控制台窗口
+- 卸载默认保留数据与现场配置；彻底删除请勾选删除数据或 `--silent --purge-data`（未知文件加 `--force-purge`）
+- 第 19 节的纯 Python 安装包目录仍保留；推荐无 Python 目标机用本节 Setup.exe
 

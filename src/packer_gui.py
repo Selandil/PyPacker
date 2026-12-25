@@ -59,6 +59,7 @@ class PackerApp(tk.Tk):
         self.var_excludes = tk.StringVar()
         self.var_zip = tk.BooleanVar(value=False)
         self.var_make_installer = tk.BooleanVar(value=False)
+        self.var_installer_exe = tk.BooleanVar(value=False)
         self.var_installer_default_dir = tk.StringVar()
         self.var_installer_keep_dirs = tk.StringVar()
         self.var_installer_keep_files = tk.StringVar()
@@ -379,9 +380,11 @@ class PackerApp(tk.Tk):
             ttk.Label(frm, text=label).grid(row=i * 2, column=0, sticky="e", padx=(0, 6), pady=(6, 0))
             ttk.Entry(frm, textvariable=var, width=64).grid(row=i * 2, column=1, sticky="ew", pady=(6, 0))
             ttk.Label(frm, text=hint, foreground="#888").grid(row=i * 2 + 1, column=1, sticky="w", pady=(2, 0))
-        ttk.Label(frm, text="说明：仅勾选「同时生成安装程序」时生效；更多规则见 README 第 19.4 节",
-                  foreground="#888").grid(row=6, column=0, columnspan=2, sticky="w", pady=(12, 0))
-        ttk.Button(frm, text="关闭", command=top.destroy).grid(row=7, column=1, sticky="e", pady=(10, 0))
+        ttk.Checkbutton(frm, text="同时生成独立安装程序 Setup.exe（目标机无需 Python）",
+                        variable=self.var_installer_exe).grid(row=6, column=0, columnspan=2, sticky="w", pady=(12, 0))
+        ttk.Label(frm, text="说明：勾选「同时生成安装程序」生成纯 Python 安装包目录；独立 Setup.exe 需装向导/卸载器，构建会多花几十秒；规则见 README 第 19.4 节",
+                  foreground="#888", wraplength=520).grid(row=7, column=0, columnspan=2, sticky="w", pady=(4, 0))
+        ttk.Button(frm, text="关闭", command=top.destroy).grid(row=8, column=1, sticky="e", pady=(10, 0))
         top.update_idletasks()
         try:
             x = self.winfo_rootx() + max(40, (self.winfo_width() - top.winfo_reqwidth()) // 2)
@@ -474,6 +477,7 @@ class PackerApp(tk.Tk):
             use_recorded=True,
             zip_onedir=bool(self.var_zip.get()),
             make_installer=bool(self.var_make_installer.get()),
+            installer_exe=bool(self.var_installer_exe.get()),
             installer_keep_dirs=split(self.var_installer_keep_dirs.get()),
             installer_keep_files=split(self.var_installer_keep_files.get()),
             installer_default_dir=self.var_installer_default_dir.get().strip(),

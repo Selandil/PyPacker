@@ -240,6 +240,35 @@ def _find_clean_nuitka_dist(work: Path | None, exe_name: str, out_dir: Path, nam
     raise RuntimeError("找不到 Nuitka 产物目录：%s" % (work / "nk_out" if work else base))
 
 
+def fill_payload(payload: Path, *, onefile: bool, engine: str, out_dir: Path, name: str,
+                 exe_path: Path, work: Path | None, keep_dirs_all: list[str],
+                 cancel_event=None):
+    """把干净构建产物复制进 payload 目录（单文件只 exe；目录版 exe + _internal/或 Nuitka 目录）。"""
+    exe_name = name + (".exe" if os.name == "nt" else "")
+    payload.mkdir(parents=True, exist_ok=True)
+    if onefile:
+        if not exe_path.is_file():
+            raise RuntimeError("找不到单文件产物：%s" % exe_path)
+        shutil.copy2(str(exe_path), str(payload / exe_name))
+    elif engine == "nuitka":
+        src_dist = _find_clean_nuitka_dist(work, exe_name, out_dir, name)
+        _copy_tree_filtered(src_dist, payload, root_rel="", keep_dirs=keep_dirs_all,
+                            cancel_event=cancel_event)
+        if not (payload / exe_name).is_file():
+            raise RuntimeError("Nuitka 安装包 payload 中缺少 %s" % exe_name)
+    else:
+        base = out_dir / name
+        exe_src = base / exe_name
+        if not exe_src.is_file():
+            raise RuntimeError("找不到目录版产物：%s" % exe_src)
+        shutil.copy2(str(exe_src), str(payload / exe_name))
+        internal = base / "_internal"
+        if not internal.is_dir():
+            raise RuntimeError("目录版产物缺少 _internal，无法生成安装包：%s" % internal)
+        _copy_tree_filtered(internal, payload / "_internal", root_rel="_internal",
+                            keep_dirs=keep_dirs_all, cancel_event=cancel_event)
+
+
 def make_installer(*, app_name: str, app_version: str, author: str, onefile: bool, engine: str,
                    out_dir: Path, exe_path: Path, work: Path | None, redirect_dirs: list[str],
                    windowed: bool, keep_dirs: list[str] | None = None,
@@ -278,28 +307,9 @@ def make_installer(*, app_name: str, app_version: str, author: str, onefile: boo
 
     if logger:
         logger.log("创建安装包 payload（%s）…" % ("单文件" if onefile else "目录版"))
-    if onefile:
-        if not exe_path.is_file():
-            raise RuntimeError("找不到单文件产物：%s" % exe_path)
-        shutil.copy2(str(exe_path), str(payload / exe_name))
-    elif engine == "nuitka":
-        src_dist = _find_clean_nuitka_dist(work, exe_name, out_dir, name)
-        _copy_tree_filtered(src_dist, payload, root_rel="", keep_dirs=keep_dirs_all,
-                            cancel_event=cancel_event)
-        if not (payload / exe_name).is_file():
-            raise RuntimeError("Nuitka 安装包 payload 中缺少 %s" % exe_name)
-    else:
-        # PyInstaller 目录版：只带 exe 与 _internal，避免把 exe 旁的运行期数据（data 联接等）打进安装包
-        base = out_dir / name
-        exe_src = base / exe_name
-        if not exe_src.is_file():
-            raise RuntimeError("找不到目录版产物：%s" % exe_src)
-        shutil.copy2(str(exe_src), str(payload / exe_name))
-        internal = base / "_internal"
-        if not internal.is_dir():
-            raise RuntimeError("目录版产物缺少 _internal，无法生成安装包：%s" % internal)
-        _copy_tree_filtered(internal, payload / "_internal", root_rel="_internal",
-                            keep_dirs=keep_dirs_all, cancel_event=cancel_event)
+    fill_payload(payload, onefile=onefile, engine=engine, out_dir=out_dir, name=name,
+                 exe_path=exe_path, work=work, keep_dirs_all=keep_dirs_all,
+                 cancel_event=cancel_event)
 
     if cancel_event is not None and cancel_event.is_set():
         raise InstallerCancelled()

@@ -21,8 +21,8 @@ def _split_list(value: str) -> list[str]:
 
 
 def cmd_build(args) -> int:
-    if not args.installer and (args.installer_keep_dirs or args.installer_keep_files or args.installer_default_dir):
-        print("提示：指定了 --installer-* 参数但未加 --installer，本次不会生成安装程序")
+    if not (args.installer or args.installer_exe) and (args.installer_keep_dirs or args.installer_keep_files or args.installer_default_dir):
+        print("提示：指定了 --installer-* 参数但未加 --installer / --installer-exe，本次不会生成安装程序")
     cfg = core.BuildConfig(
         project_dir=args.project,
         entry=args.entry or "",
@@ -61,6 +61,7 @@ def cmd_build(args) -> int:
         scan_strings=args.scan_strings,
         engine=args.engine,
         make_installer=args.installer,
+        installer_exe=args.installer_exe,
         installer_keep_dirs=_split_list(args.installer_keep_dirs or ""),
         installer_keep_files=_split_list(args.installer_keep_files or ""),
         installer_default_dir=args.installer_default_dir or "",
@@ -171,6 +172,10 @@ def build_parser() -> argparse.ArgumentParser:
     b.add_argument(
         "--installer", action="store_true",
         help="同时生成纯 Python 一键安装包目录 <输出>/<名称>-installer/（安装.bat + install.py + uninstall.py + payload）",
+    )
+    b.add_argument(
+        "--installer-exe", action="store_true",
+        help="同时生成独立图形安装程序 <输出>/<名称>-Setup.exe（Tkinter 向导+卸载器，目标机无需 Python）",
     )
     b.add_argument(
         "--installer-keep-dirs", default="",
